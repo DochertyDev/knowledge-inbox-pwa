@@ -1,0 +1,163 @@
+import {pack, unpackArchive, digest} from './archive.js'
+
+const MiB = 1024 ** 2
+const name = 'knowledge-inbox:' + new URL('.', import.meta.url).pathname
+let connection
+
+export function openDatabase() {
+  if (connection) return connection
+  connection = new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 2)
+    request.onupgradeneeded = ({oldVersion}) => {
+      if (oldVersion < 1) request.result.createObjectStore('captures', {keyPath:'id'})
+      if (oldVersion < 2) request.transaction.objectStore('captures').createIndex('created','created')
+    }
+    let blocked = false
+    request.onblocked = () => {
+      blocked = true
+      reject(Error('Close other Inbox tabs and reload to upgrade.'))
+    }
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      if (blocked) return db.close()
+      db.onversionchange = () => { db.close(); connection = null }
+      resolve(db)
+    }
+  })
+  return connection
+}
+
+// Schedule only IndexedDB operations inside the transaction. Resolve on commit.
+async function transaction(mode, run) {
+  const db = await openDatabase()
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction('captures',mode)
+    let result, failure
+    tx.oncomplete = () => resolve(result)
+    tx.onabort = () => reject(failure || tx.error || Error('Write interrupted. No changes made.'))
+    function abort(error) { failure = error; tx.abort() }
+    try { run(tx.objectStore('captures'), value => result = value, abort) }
+    catch (error) { abort(error) }
+  })
+}
+
+export function list() {
+  return transaction('readonly',(store,done) => {
+    const request = store.index('created').getAll()
+    request.onsuccess = () => done(request.result.reverse())
+  })
+}
+
+export function search(rows,query) {
+  const q = query.trim().toLowerCase()
+  return rows.filter(r => [r.title,r.original,r.note,...(r.categories || [])].some(v => v.toLowerCase().includes(q)))
+}
+
+function check(ok) {
+  if (!ok) throw Error('Invalid or unsupported backup or capture.')
+}
+
+function normalize(row) {
+  check(typeof row?.id === 'string' && /^[\w-]{1,128}$/.test(row.id))
+  const {id, original, created} = row
+  const title = row.title ?? '', note = row.note ?? ''
+  check(typeof original === 'string' && original.trim() && typeof title === 'string' && typeof note === 'string')
+  check(['number','string'].includes(typeof created) && Number.isFinite(new Date(created).getTime()))
+  check(new Blob([title,original,note]).size <= 512*1024)
+  const {starred=false, archived=false, categories=[], scene=null} = row
+  check(typeof starred === 'boolean' && typeof archived === 'boolean')
+  check(Array.isArray(categories) && categories.length <= 20 &&
+    categories.every(value=>typeof value === 'string' && value.trim() && value.length <= 100))
+  check(scene === null || (Number.isInteger(scene) && scene >= 0 && scene < 6))
+  return {id, original, title, note, created:new Date(created).getTime(),
+    starred, archived, categories:[...new Set(categories.map(value=>value.trim()))], scene}
+}
+
+export function checkFiles(files) {
+  if (files.length > 5 || files.reduce((n,f)=>n+f.size,0)>10*MiB)
+    throw Error('Choose up to 5 files totalling at most 10 MiB.')
+  for (const f of files) {
+    check(typeof f.name === 'string' && f.name.length > 0 && f.name.length <= 512 && !/[\\/\x00-\x1f]/.test(f.name))
+    check(Number.isSafeInteger(f.size) && f.size >= 0)
+  }
+}
+
+export async function save(fields,files,previous) {
+  checkFiles(files)
+  const row = normalize({...previous, ...fields, id:previous?.id ?? crypto.randomUUID(), created:previous?.created ?? Date.now()})
+  row.revision = crypto.randomUUID()
+  row.files = await Promise.all(files.map(async f => ({
+    name:f.name, size:f.size, type:f.type, sha256:await digest(f)
+  })))
+  row.blobs = files.map(f=>f.slice(0,f.size,f.type))
+  if (!previous) return transaction('readwrite',(store,done)=>{store.add(row); done(row)})
+  return replace(previous,row)
+}
+
+function replace(previous,row) {
+  return transaction('readwrite',(store,done,abort)=>{
+    const read = store.get(previous.id)
+    read.onsuccess = () => {
+      if (!read.result || previous.revision !== read.result.revision)
+        return abort(Error('Capture changed elsewhere. Reload to see the latest copy.'))
+      if (row) store.put(row)
+      else store.delete(previous.id)
+      done(row)
+    }
+  })
+}
+// A quick action keeps the original files and participates in revision checks.
+export function toggle(previous,field) {
+  check(['starred','archived'].includes(field))
+  return replace(previous,{...previous,[field]:!previous[field],revision:crypto.randomUUID()})
+}
+
+export const remove = previous => replace(previous,null)
+
+export async function backup(full) {
+  const rows = await list()
+  const captures = rows.map(({blobs,revision,...data})=>data)
+  if (!full) {
+    const json = new Blob([JSON.stringify({version:4,captures})], {type:'application/json'})
+    if (json.size > 64*MiB) throw Error('JSON exceeds the 64 MiB restore limit.')
+    return json
+  }
+  const byId = new Map(rows.map(r=>[r.id,r.blobs]))
+  return pack({version:5,captures},(id,index)=>byId.get(id)[index])
+}
+
+export async function restore(file) {
+  check(file.size <= 64*MiB)
+  const full = !/\.json$/i.test(file.name)
+  const {manifest,parts} = full ? await unpackArchive(file) :
+    {manifest:JSON.parse(await file.text())}
+  check(manifest?.version === (full ? 5 : 4) && Array.isArray(manifest.captures))
+  const rows = manifest.captures.map(raw=>{
+    const row = normalize(raw)
+    check(Array.isArray(raw.files ?? []))
+    checkFiles(raw.files ?? [])
+    const files = (raw.files ?? []).map(({name,size,type,sha256})=>{
+      check(type == null || (typeof type === 'string' && type.length <= 255))
+      check(!full || (typeof sha256 === 'string' && /^[a-f0-9]{64}$/.test(sha256)))
+      return {name,size,type:type ?? '',sha256}
+    })
+    return {...row,revision:crypto.randomUUID(),files:full ? files : [],blobs:parts?.get(raw) ?? []}
+  })
+  return transaction('readwrite',(store,done,abort)=>{
+    const stats = {added:0,skipped:0}
+    const keys = store.getAllKeys()
+    keys.onsuccess = () => {
+      try {
+        const seen = new Set(keys.result)
+        for (const row of rows) {
+          if (seen.has(row.id)) { stats.skipped++; continue }
+          store.add(row)
+          seen.add(row.id)
+          stats.added++
+        }
+        done(stats)
+      } catch (error) { abort(error) }
+    }
+  })
+}

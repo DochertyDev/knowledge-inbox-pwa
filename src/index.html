@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en" data-art="coast" data-accent="violet">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#20211E" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Knowledge Inbox</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./favicon.svg">
+<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./local.css">
+<script type="module" src="./app.js"></script>
+</head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header><div class="ornament" aria-hidden="true"></div>
+      <a class="brand" href="#">
+        <img alt="" src="./favicon.svg" width="32" height="32" />
+        Knowledge Inbox
+      </a>
+<button type="button" class="icon" id="settings" aria-label="Appearance" title="Appearance"><svg aria-hidden="true"><use href="#Settings"></use></svg></button>
+<button class="icon" aria-label="More options" id="more" popovertarget="utilities">
+<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
+</button>
+<div id="utilities" popover>
+<button id="backups"><svg aria-hidden="true"><use href="#Database"></use></svg>Backups</button>
+<button id="shortcuts"><svg aria-hidden="true"><use href="#Keyboard"></use></svg>Keyboard shortcuts</button>
+</div></header>
+<dialog id="shortcuts-help"><form method="dialog"><h2>Keyboard shortcuts</h2>
+<p>Press / to search or N to start a capture. Use Ctrl or ⌘ + Enter to save. Escape returns to the inbox.</p>
+<button class="secondary">Done</button></form></dialog>
+<dialog id="appearance"><form method="dialog"><h2 id="appearance-title">Appearance</h2>
+<label>Theme <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<label>Accent <select id="accent" aria-label="Accent"><option value="violet">Violet</option><option value="iris">Iris</option><option value="blue">Blue</option></select></label>
+<label>Inbox layout <select id="layout" aria-label="Inbox layout"><option value="reading">Reading</option><option value="compact">Compact</option><option value="gallery">Gallery</option></select></label>
+<label>Header artwork <select id="art" aria-label="Header artwork"><option value="auto">Automatic</option><option value="orbit">Orbit</option><option value="coast">Coast</option><option value="off">None</option></select></label>
+<div class="actions"><button type="button" class="secondary" id="defaults">Reset</button><button class="primary">Done</button></div></form></dialog>
+<dialog id="art-picker"><div class="heading"><h2>Capture artwork</h2><button type="button" class="icon" id="dismiss-art" aria-label="Close artwork picker" title="Close artwork picker"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
+<div class="art-options"><button class="secondary" id="art-auto">Automatic</button>
+<h3>Landscapes</h3><div class="art-grid" id="art-gallery"></div></div></dialog>
+<main class="split" id="main" tabindex="-1">
+      <section id="quick" hidden>
+        <div id="edit-actions" hidden>
+          <button type="button" class="secondary" id="cancel-edit">Cancel</button>
+        </div>
+        <div class="heading">
+          <h1>Quick Save</h1>
+          <small id="shared-label" hidden>Shared link</small>
+          <button id="close-composer" class="icon" type="button" aria-label="Close Quick Save">
+            <svg aria-hidden="true"><use href="#X"></use></svg>
+          </button>
+        </div>
+        <form id="capture" autocomplete="off" spellcheck="false">
+          <div class="surface composer">
+            <div class="writing">
+<button id="draft-icon" type="button" class="art-button" aria-label="Choose capture artwork"></button>
+<div id="preview" hidden><small>Web link</small><strong id="host" class="truncate"></strong></div>
+<label for="title" class="edit-label">Display title</label><textarea id="title" rows="1" placeholder="Add a title (optional)" aria-label="Display title"></textarea>
+              <label for="original" class="edit-label">Link or text</label><textarea
+                id="original"
+                aria-label="Link or text"
+                placeholder="Paste a link or write something…"
+                rows="3"
+                required
+              ></textarea>
+              <label class="note-line" id="note-field" hidden>
+                <svg aria-hidden="true"><use href="#StickyNote"></use></svg>
+                <textarea
+                  id="note"
+                  rows="1"
+                  aria-label="Note (optional)"
+                  placeholder="Add a note…"
+                ></textarea>
+              </label>
+<label id="category-field" hidden><svg aria-hidden="true"><use href="#Tag"></use></svg><input id="category" list="known" aria-label="Categories" placeholder="Separate categories with commas" autocomplete="off" maxlength="2020"></label>
+<datalist id="known"></datalist>
+</div><div id="pending-files" aria-live="polite"></div>
+            <div class="compose-bar">
+              <button type="button" class="quiet" id="toggle-note" aria-expanded="false" aria-controls="note-field">
+                <svg aria-hidden="true"><use href="#StickyNote"></use></svg>
+                Note
+              </button>
+              <button type="button" class="quiet" id="toggle-category" aria-expanded="false" aria-controls="category-field"><svg aria-hidden="true"><use href="#Tag"></use></svg>Categories</button>
+<input type="file" multiple hidden id="attachments" />
+              <button type="button" id="attach" class="icon" aria-label="Attach files"
+                title="Attach up to 5 files, 10 MiB total">
+                <svg aria-hidden="true"><use href="#Paperclip"></use></svg>
+              </button>
+              <button type="button" class="icon star" id="favorite" aria-label="Star capture" title="Star capture"><svg aria-hidden="true"><use href="#Star"></use></svg></button></div></div><button type="submit" id="save" form="capture" class="primary save-button" aria-keyshortcuts="Control+Enter Meta+Enter">
+            Save
+            <svg aria-hidden="true"><use href="#ArrowRight"></use></svg>
+          </button>
+          <div id="save-error" class="error" role="alert"></div>
+        </form>
+      </section>
+      <aside id="rail"><div class="ornament" aria-hidden="true"></div><button class="primary" id="compose"><svg aria-hidden="true"><use href="#Plus"></use></svg>Quick Save</button><nav id="views" aria-label="Workspace"><a id="find" data-view="all" href="#"><svg aria-hidden="true"><use href="#Search"></use></svg>Search all</a>
+            <a data-view="inbox" href="#"><svg aria-hidden="true"><use href="#Inbox"></use></svg>Inbox <span id="count-inbox"></span></a>
+            <a data-view="starred" href="#"><svg aria-hidden="true"><use href="#Star"></use></svg>Starred <span id="count-starred"></span></a>
+<a data-view="archive" href="#"><svg aria-hidden="true"><use href="#Archive"></use></svg>Archive <span id="count-archive"></span></a>
+</nav><nav id="categories" aria-label="Categories"></nav></aside><div id="browse"><section id="library">
+        <div id="library-head">
+          <div class="heading">
+            <h1 id="page-title"></h1>
+          </div>
+
+          <div id="explore">
+            <label class="search">
+              <svg aria-hidden="true"><use href="#Search"></use></svg>
+              <input
+                id="search" spellcheck="false"
+                type="search"
+                autocomplete="off"
+                placeholder="Find a thought…"
+                aria-label="Search inbox"
+              />
+            </label>
+<button type="button" class="icon" id="expand-filters" aria-label="Filters" title="Filters"><svg aria-hidden="true"><use href="#ListFilter"></use></svg></button><div class="select" id="order"><svg aria-hidden="true"><use href="#ArrowDownWideNarrow"></use></svg><select id="sort-picker" aria-label="Sort by date"><option value="new">Newest</option><option value="oldest">Oldest</option></select></div></div>
+<nav id="scopes" aria-label="Search scope"><a href="#" data-scope="all">All</a><a href="#" data-scope="inbox">Inbox</a><a href="#" data-scope="starred">Starred</a><a href="#" data-scope="archive">Archive</a></nav>
+<div id="suggestions"></div>
+<div id="facets" hidden><select id="type" aria-label="Filter by type"><option value="">All types</option><option value="link">Links</option><option value="text">Text</option><option value="file">With files</option><option value="note">With note</option></select><select id="category-choice" aria-label="Filter by category"><option value="">All categories</option></select></div>
+<div class="list-control"><span id="ready-home"><small id="ready" role="status">Preparing offline access…</small></span><span id="total"></span></div></div>
+<div id="recent" hidden><span>Recent</span></div><div id="list"></div><div class="empty horizon" id="empty" hidden>
+<div class="illustration"></div><strong></strong><p></p><button class="primary cta"></button></div></section></div>
+<section id="detail" hidden><div id="read">
+<div class="detail-meta" id="reader-toolbar">
+<button class="quiet" id="back"><svg aria-hidden="true"><use href="#ArrowLeft"></use></svg>Inbox</button>
+<div id="item-info"><span id="date"></span><span id="archived" hidden>Archived</span></div>
+<div class="item-actions"><button type="button" class="icon" id="delete" aria-label="Delete" title="Delete"><svg aria-hidden="true"><use href="#Trash2"></use></svg></button><button type="button" class="icon" id="move" aria-label="Archive" title="Archive"><svg aria-hidden="true"><use href="#Archive"></use></svg></button><button type="button" class="icon star" id="item-star" aria-label="Star capture" title="Star capture"><svg aria-hidden="true"><use href="#Star"></use></svg></button><button type="button" class="icon" id="edit" aria-label="Edit" title="Edit"><svg aria-hidden="true"><use href="#Pencil"></use></svg></button></div></div>
+<div id="item-category"></div><div id="item-cover" class="cover"></div>
+<h1 id="item-title"></h1><div class="reading-actions">
+<a id="open-link" target="_blank" rel="noopener noreferrer" class="primary">Open link <svg aria-hidden="true"><use href="#ArrowUpRight"></use></svg></a>
+<button id="copy" class="secondary"><svg aria-hidden="true"><use href="#Copy"></use></svg>Copy</button></div>
+<p id="item-original"></p><div class="personal block"><h2><svg aria-hidden="true"><use href="#StickyNote"></use></svg>Your note</h2><p id="annotation"></p></div></div><div id="files"></div></section>
+</main>
+    <nav class="dock" aria-label="Quick navigation"><a data-view="inbox" href="#"><svg aria-hidden="true"><use href="#Inbox"></use></svg>Inbox</a><a data-view="quick" href="#"><svg aria-hidden="true"><use href="#Plus"></use></svg>Quick Save</a><a href="#" data-view="starred"><svg aria-hidden="true"><use href="#Star"></use></svg>Starred</a></nav>
+<dialog id="backup"><div class="heading"><h2>Backups</h2><button class="icon" id="close" aria-label="Close"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
+<p>Only on this device. Clearing browser data or losing this device can erase everything. Save a private copy regularly. Backups are unencrypted.</p>
+<button class="secondary" id="persist">Request persistent storage</button>
+<p id="storage" role="status"></p>
+<h3>Export</h3><p>TAR includes files. JSON contains text and metadata only. Saved links need internet to open.</p>
+<button class="primary" id="tar">Download TAR</button> <button class="secondary" id="json">Download JSON</button>
+<h3>Restore</h3><p>Restore TAR first. Existing IDs are skipped, so importing JSON first prevents later file recovery for those items.</p>
+<input type="file" hidden id="import"><button class="secondary" id="restore">Choose backup</button>
+<p id="report" role="status"></p></dialog>
+<div id="notice" role="status" hidden></div>
+<template id="ki-panorama">
+<svg class="panorama" viewBox="0 0 630 78" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+<path class="sky" d="M0 0h630v78H0z"/>
+<circle class="orb rise" cx="385" cy="32" r="21"/>
+<path stroke="#fff" opacity=".4" stroke-width="1.4" d="M260 21h109m-60 5h41m76-12h66M155 12h44m199 28h52m-16-4h23"/>
+<path class="far" d="M0 18l92 24 63-15 37 10 70-19 61 24 30-6 50 10 91-24 23 11 46-8 67-20v73H0z"/>
+<path class="middle" d="M0 16l137 21 39-7 48 13 50-9 77 18h99l57-16 36 2 87-27v67H0z"/>
+<path class="sky" opacity=".61" d="M170 51h404v27H170z"/>
+<path stroke="#ffecd0" opacity=".82" d="M353 53h68m-55 3h38m-17 4h36m-67 4h34m-20 5h30m-107-11h41m120 6h47m-211 8h54"/>
+<path class="front" d="M0 18l89 24 44-15 92 16 35 12 51 6-93 6 135 11H0zm417 60 60-11 39-4-63-8 32-8 37-3 46-13 62-4v51z"/>
+<path fill="#fff6e6" d="M496 47l3-26h6l3 26zM510 39h13v7h-13z"/>
+<path fill="#ac544d" d="M496 23l6-7 6 7zm2 7h8l1 6h-10zm11 9 5-5h7l5 5z"/>
+<path stroke="#28253e" d="M286 13q5-2 9 3 4-6 10-6m8 9q3-2 7 2 2-4 7-4m-54 5q3-1 6 2 2-4 5-4"/>
+<path class="front" d="M532 46l6-25 6 25zm9-2 7-31 7 30zm10-2 6-23 6 22zM148 49l6-32 6 32zm8 0 8-41 8 41zm11-2 6-28 6 28z"/>
+</svg>
+</template>
+<template id="ki-coast">
+<svg viewBox="0 0 290 72" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<path class="sky" d="M0 0h290v72H0z"/>
+<circle class="orb rise" cx="181" cy="30" r="15"/>
+<path d="M113 24h55m-44 5h36m45-14h28m-16 4h32" stroke="#fff" opacity=".46"/>
+<path class="far" d="M0 41l58-7 38-19 42 19 17-7 38 18 46-26 51 15v38H0z"/>
+<path class="middle" d="M0 24l40 8 32-8 72 16 23 6h33l37-11 53-27v64H0z"/>
+<path class="sky" opacity=".6" d="M52 45h217l-38 27H91z"/>
+<path d="M165 48h34m-28 3h16m-3 3h12m-32 3h15m-35-6h12m40 11h12" stroke="#ffe5b9" opacity=".8"/>
+<path class="front" d="M0 30l89 3 41 13 15 6-36 3 61 17H0zm170 42 62-19-26-5 19-8 29 1 36-20v51z"/>
+<path fill="#fff5da" d="M213 45l2-22h5l2 22z"/><path fill="#a7423b" d="M212 23l5-5 6 5zm2 7h7v4h-7z"/>
+<path stroke="#272c44" stroke-width="1.3" d="M135 14q5-1 8 3 2-5 7-5m-25 8q4-1 6 2 2-4 5-4"/>
+</svg>
+</template><template id="ki-orbit">
+<svg viewBox="0 0 290 72" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<g transform="rotate(-18 184 36)" stroke="var(--fine)" stroke-width=".8">
+<ellipse cx="184" cy="36" rx="104" ry="38" opacity=".3"/><ellipse cx="184" cy="36" rx="79" ry="25" opacity=".45"/>
+<circle class="disc" cx="184" cy="36" r="22" stroke="none"/>
+<path class="lit" d="M163 30a22 22 0 0 1 41-3q-24-7-41 3z" stroke="none"/>
+<path class="shadow" d="M164 45q20-6 40 0a22 22 0 0 1-40 0z" stroke="none"/>
+<path d="M140 36c0 16 88 16 88 0" stroke-width="3"/><path d="M140 36c0 16 88 16 88 0" stroke="#fff4dd" stroke-width="1.4"/>
+<circle cx="125" cy="21" r="4" fill="var(--soft)" stroke="none"/></g>
+<path fill="var(--fine)" d="M134 9l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM223 46l1 5 5 1-5 1-1 5-1-5-5-1 5-1z"/>
+</svg></template>
+</body></html>

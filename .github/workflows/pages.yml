@@ -1,0 +1,68 @@
+name: Validate and publish Pages
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the approved public release from main
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and check the static project site
+        run: |
+          test ! -e dist
+          node build.mjs
+          node check-pages.mjs
+          node --check package-notices.mjs
+      - name: Include required distribution notices
+        id: notices
+        if: >-
+          github.event_name == 'workflow_dispatch' && inputs.publish &&
+          github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' &&
+          github.repository == 'DochertyDev/knowledge-inbox-pwa'
+        run: node package-notices.mjs
+      - name: Package the verified shell and notices
+        id: package
+        if: steps.notices.outcome == 'success'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist
+          retention-days: 1
+    outputs:
+      packaged: ${{ steps.package.outcome == 'success' }}
+
+  deploy:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && needs.build.outputs.packaged == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    concurrency: github-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

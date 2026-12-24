@@ -1,0 +1,58 @@
+# Knowledge Inbox
+
+Save links, notes and files on your device. Search and organize them offline, without an account.
+
+<p align="center">
+  <a href="https://dochertydev.github.io/knowledge-inbox-pwa/"><img src="docs/inbox.svg" alt="Knowledge Inbox — planned site" width="96" height="96" /></a>
+</p>
+
+**Private preview · launch pending.** The logo points to the planned GitHub Pages address. The site will be available only after publication.
+
+![Desktop inbox with five sample captures and a field trip note open in the reader](docs/review/desktop-inbox.png)
+
+[See the mobile inbox and other layouts](docs/review/README.md)
+
+## Install after publication
+
+1. While online, open the site from the logo above in Chrome.
+2. Wait for **Ready offline**, then choose **Install app** or **Add to Home screen** in Chrome’s menu.
+3. Launch Knowledge Inbox from its icon. You can now save and search offline.
+
+## Everyday use
+
+- **Quick Save** opens above recent captures on your phone. On desktop, select **Quick Save** beside the inbox. Paste a link or write a thought, add an optional title, note or file, then choose **Save**.
+- **Inbox** shows active captures. Star a favorite, add comma-separated categories or archive a finished item. Choose **All** on mobile or **Search all** on desktop to include archived captures.
+- **Search** matches titles, links, text, notes and categories. Select a result to read or edit it. Opening an external link requires a connection. The inbox saves the address only.
+
+On desktop, press `N` for Quick Save, `/` for search and `Ctrl+Enter` or `⌘+Enter` to save.
+
+## Backups and device transfer
+
+Your library stays in this browser profile. It does not sync automatically. Clearing browser data, losing the device or running out of storage can put your only copy at risk.
+
+1. Open **⋯ → Backups → Download TAR** regularly and before moving devices. Keep the unencrypted file somewhere private, separate from the device.
+2. In the destination browser, open **⋯ → Backups → Choose backup** and select the TAR. Check the captures and open a few attachments before clearing the old library.
+
+**Restore TAR first.** JSON includes text and metadata but omits file contents. Restore skips existing IDs, so importing JSON first prevents a later TAR from adding those files to the same records. Use an empty profile for a fresh recovery.
+
+Anyone sharing the browser profile may see your captures. Other apps on the same web origin can also access browser storage. Use sample data during the preview. You can request persistent storage under **Backups**, but you still need a backup.
+
+<details>
+<summary>Storage limits and compatibility</summary>
+
+- Each capture supports up to five files totaling 10 MiB, 512 KiB of text and 20 categories.
+- TAR v5 includes attachment checksums and allows 64 MiB per archive with a 4 MiB manifest. For larger libraries, download files individually and export JSON v4 separately. JSON also has a 64 MiB limit.
+- Both formats preserve categories, stars, archive status and cover choices. Appearance settings stay in the current browser. Other editions may use fields this app ignores.
+
+</details>
+
+<details>
+<summary>Developer checks</summary>
+
+Build with `node build.mjs` using Node 24 and a clean `dist/` directory. Run `python test.py` with Python 3, Playwright and Chromium on the path, or set `CHROMIUM` to its executable. The tests use temporary browser profiles and synthetic data at the root and a project subpath.
+
+</details>
+
+## License
+
+DochertyDev’s original code and documentation are available under the [MIT License](LICENSE). See [third-party notices and exclusions](THIRD_PARTY_NOTICES.md) for icon licenses and artwork terms.

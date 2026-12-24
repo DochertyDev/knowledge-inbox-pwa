@@ -1,0 +1,530 @@
+import {node,icon,stamp} from './ui.js'
+import {webLink} from './share.js'
+import * as db from './store.js'
+
+const $ = id => document.getElementById(id)
+const wide = matchMedia('(min-width:60rem)')
+function label(r) {
+  if (r.title) return r.title
+  const url=webLink(r.original)
+  if (url) return url.host+(url.pathname==='/'?'':url.pathname)
+  const text=r.original.trim().replace(/\s+/g,' ')
+  return text.length>90 ? text.slice(0,89)+'…' : text
+}
+const message = e => e.name === 'QuotaExceededError' ?
+  'Storage full. Free space and try again. No changes made.' : e.message
+let rows = [], current, editing, files = [], panel = wide.matches ? 'browse' : 'quick', busy = false
+let timer
+function notify(text,error=false) {
+  $('notice').hidden = false
+  $('notice').textContent = text
+  clearTimeout(timer)
+  if (!error) timer = setTimeout(()=> $('notice').hidden=true,2200)
+}
+const scenes = ['coast','alpine','forest','dunes','moon','isles']
+let scene = null, starred = false, view = 'inbox', category = ''
+const systemDark = matchMedia('(prefers-color-scheme: dark)')
+const prefs = ['theme','accent','layout','art']
+const preferenceKey = 'inbox-ui:' + new URL('.',import.meta.url).pathname
+function appearance() {
+  const root = document.documentElement.dataset
+  root.theme = $('theme').value==='system' ? (systemDark.matches?'dark':'light') : $('theme').value
+  root.accent = $('accent').value
+  root.art = $('art').value==='auto' ? (wide.matches?'orbit':'coast') : $('art').value
+  root.detail = root.art==='off' ? 'off' : 'subtle'
+  $('list').dataset.layout = $('layout').value
+  for (const frame of document.querySelectorAll('.ornament')) {
+    const kind = wide.matches && frame.closest('header') && root.art==='coast' ? 'panorama' : root.art
+    frame.replaceChildren()
+    if (kind!=='off') frame.append($('ki-'+kind).content.cloneNode(true))
+  }
+}
+function remember() {
+  appearance()
+  try { localStorage.setItem(preferenceKey,JSON.stringify(Object.fromEntries(prefs.map(k=>[k,$(k).value])))) }
+  catch { notify('Appearance will reset on reload.') }
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(preferenceKey))
+  for (const k of prefs) if ([...$(k).options].some(o=>o.value===saved?.[k])) $(k).value = saved[k]
+} catch {}
+for (const k of prefs) $(k).onchange = remember
+$('defaults').onclick = ()=>{ $('appearance').querySelector('form').reset(); remember() }
+$('settings').onclick = ()=>$('appearance').showModal()
+$('shortcuts').onclick = ()=>{ $('utilities').hidePopover(); $('shortcuts-help').showModal() }
+systemDark.onchange = appearance
+
+function artwork(index) {
+  const svg = icon(scenes[index])
+  svg.classList.add('scene')
+  return svg
+}
+function cover(r) {
+  return artwork(r.scene ?? [...r.id].reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%scenes.length)
+}
+function paintDraft() {
+  $('draft-icon').replaceChildren(scene===null && editing ? cover({...editing,scene:null}) : artwork(scene ?? 0))
+  $('favorite').setAttribute('aria-pressed',starred)
+  const url = webLink($('original').value)
+  $('preview').hidden = !url
+  $('host').textContent = url?.host || ''
+}
+function chooseScene(index) {
+  scene = index
+  paintDraft()
+  $('art-picker').close()
+}
+scenes.forEach((name,index)=>{
+  const button = node('button')
+  button.setAttribute('aria-label',name)
+  button.append(artwork(index))
+  button.onclick = ()=>chooseScene(index)
+  $('art-gallery').append(button)
+})
+$('art-auto').onclick = ()=>chooseScene(null)
+$('dismiss-art').onclick = ()=>$('art-picker').close()
+$('draft-icon').onclick = ()=>{
+  $('art-auto').setAttribute('aria-pressed',scene===null)
+  Array.from($('art-gallery').children).forEach((b,i)=>b.setAttribute('aria-pressed',scene===i))
+  $('art-picker').showModal()
+}
+$('favorite').onclick = ()=>{ starred = !starred; paintDraft() }
+$('original').oninput = paintDraft
+
+function layout() {
+  const recent = !wide.matches && panel==='quick' && !editing
+  $('browse').hidden = !wide.matches && panel!=='browse' && !recent
+  $('library-head').hidden = recent
+  $('recent').hidden = !recent
+  $('quick').hidden = panel!=='quick' && !(wide.matches && panel==='browse' && !current)
+  $('detail').hidden = !current || panel==='quick' || (!wide.matches && panel!=='detail')
+  const statusParent = recent ? $('recent') : $('ready-home')
+  if ($('ready').parentElement!==statusParent) statusParent.append($('ready'))
+  const active = panel==='quick' ? 'quick' : view
+  for (const a of document.querySelectorAll('[data-view],[data-scope]')) {
+    const target = a.dataset.view || a.dataset.scope
+    const selected = a.closest('.dock') ? active : view
+    if (target===selected) a.setAttribute('aria-current','page')
+    else a.removeAttribute('aria-current')
+  }
+  const toolbar = $('reader-toolbar')
+  if (wide.matches) toolbar.prepend($('item-info'))
+  else toolbar.after($('item-info'))
+}
+wide.onchange = ()=>{ appearance(); render() }
+function inView(r,scope) {
+  return scope==='all' || (scope==='archive' ? r.archived : scope==='starred' ? r.starred : !r.archived)
+}
+function filtered() {
+  const type = $('type').value
+  const matches = db.search(rows,$('search').value).filter(r=>{
+    if (!inView(r,view) || (category && !r.categories?.includes(category))) return false
+    if (type==='file') return r.files.length
+    if (type==='note') return r.note.trim()
+    if (type==='text') return !webLink(r.original)
+    if (type==='link') return webLink(r.original)
+    return true
+  })
+  return $('sort-picker').value==='oldest' ? matches.reverse() : matches
+}
+function filterCategory(name) {
+  category = name
+  render()
+}
+function categories() {
+  const names = [...new Set(rows.flatMap(r=>r.categories || []))].sort((a,b)=>a.localeCompare(b))
+  $('known').replaceChildren(...names.map(n=>new Option(n,n)))
+  $('categories').replaceChildren()
+  $('suggestions').replaceChildren()
+  $('category-choice').replaceChildren(new Option('All categories',''))
+  if (names.length) $('categories').append(node('div','Categories','category-heading'))
+  if (category && !names.includes(category)) category=''
+  for (const name of names) {
+    $('category-choice').append(new Option(name,name))
+    const button = node('button')
+    button.append(icon('Tag'),node('span',name,'truncate'))
+    button.setAttribute('aria-pressed',category===name)
+    button.onclick = ()=>filterCategory(category===name?'':name)
+    $('categories').append(button)
+  }
+  $('category-choice').value = category
+  if (!category && !$('type').value && $('facets').hidden) {
+    for (const name of names.slice(0,4)) {
+      const hint = node('button',name,'hint truncate')
+      hint.onclick = ()=>filterCategory(name)
+      $('suggestions').append(hint)
+    }
+  }
+  for (const id of ['category-choice','type']) if ($(id).value) {
+    const pick = node('button',$(id).selectedOptions[0].text,'applied')
+    pick.append(icon('X'))
+    pick.onclick = ()=>{ $(id).value=''; $(id).onchange() }
+    $('suggestions').append(pick)
+  }
+}
+function render() {
+  categories()
+  const recent = !wide.matches && panel==='quick' && !editing
+  const found = recent ? rows.filter(r=>!r.archived).slice(0,4) : filtered()
+  // A changing list must never hide a draft started beside an empty result set.
+  if (panel==='browse' && !$('quick').hidden && hasChanges()) panel='quick'
+  if (wide.matches && panel==='detail' && !found.some(r=>r.id===current?.id)) panel='browse'
+  if (panel==='browse') {
+    current = wide.matches ? found.find(r=>r.id===current?.id) || found[0] : null
+    if (current) detail(current)
+  }
+  layout()
+  $('total').textContent = found.length + (found.length === 1 ? ' capture' : ' captures')
+  for (const name of ['inbox','starred','archive']) $('count-'+name).textContent=rows.filter(r=>inView(r,name)).length
+  const empty = $('empty')
+  empty.hidden = !!found.length || recent
+  if (!empty.hidden) {
+    const narrowed = category || $('type').value || $('search').value
+    empty.querySelector('.illustration').replaceChildren(artwork(0))
+    empty.querySelector('strong').textContent = narrowed ? 'No matches' :
+      ({starred:'No starred captures yet',archive:'Your archive is empty'})[view] || 'Your inbox is clear'
+    empty.querySelector('p').textContent = narrowed ? 'Try a shorter search or clear the filters.' :
+      view==='starred' ? 'Tap the star on a capture to find it here.' :
+      view==='archive' ? 'Move finished captures here to keep them out of your inbox.' : 'Keep a link or a thought on this device.'
+    const action=empty.querySelector('button')
+    action.textContent = narrowed ? 'Clear filters' : view==='inbox' ? 'Quick Save' : 'View inbox'
+    action.onclick = ()=>navigate(!narrowed && view==='inbox'?'quick':'browse',null,narrowed?view:'inbox')
+  }
+  $('list').replaceChildren()
+  for (const r of found) {
+    const row = node('div',null,'row')
+    const result = node('a',null,'result')
+    result.href = '#'
+    result.onclick = e=>{e.preventDefault(); navigate('detail',r)}
+    if (current?.id === r.id) result.setAttribute('aria-current','true')
+    const url = webLink(r.original)
+    const mark = node('span',null,'type-icon '+(url?'link':'text'))
+    mark.append(cover(r))
+    const copy = node('span',null,'row-copy')
+    const snippet = node('span',null,'snippet')
+    snippet.append(node('span',url ? url.host.replace(/^www\./,'') : 'Note','truncate'),stamp(r.created))
+    if (r.archived) snippet.append(node('small','Archived'))
+    if (r.files.length) snippet.append(icon('Paperclip'))
+    if (r.categories?.length) snippet.append(node('span',r.categories[0],'badge truncate'))
+    copy.append(node('strong',label(r)),snippet)
+    if (r.note) copy.append(node('span',r.note,'quote'))
+    result.append(mark,copy)
+    const star = node('button',null,'icon star')
+    star.setAttribute('aria-label','Star '+label(r).slice(0,64))
+    star.setAttribute('aria-pressed',!!r.starred)
+    star.append(icon('Star'))
+    star.disabled = editing?.id===r.id
+    star.onclick=()=>toggle(r,'starred')
+    row.append(result,star)
+    $('list').append(row)
+  }
+}
+async function toggle(r,field) {
+  if (busy) return
+  busy=true
+  try {
+    const changed = await db.toggle(r,field)
+    rows=rows.map(row=>row.id===r.id?changed:row)
+    if (current?.id===r.id) {
+      current=changed
+      if (field==='archived') panel='browse'
+      else detail(current)
+    }
+    render()
+    if (field==='archived') notify(changed.archived?'Archived':'Moved to inbox')
+  } catch (err) { notify(message(err),true) }
+  finally { busy=false }
+}
+$('move').onclick=()=>toggle(current,'archived')
+$('item-star').onclick=()=>toggle(current,'starred')
+$('copy').onclick=async()=>{
+  try {await navigator.clipboard.writeText(current.original); notify('Copied')}
+  catch {notify('Select the text to copy it manually.')}
+}
+$('type').onchange = $('sort-picker').onchange = render
+$('category-choice').onchange = ()=>filterCategory($('category-choice').value)
+$('expand-filters').onclick = ()=>{
+  $('facets').hidden=!$('facets').hidden
+  $('expand-filters').setAttribute('aria-expanded',!$('facets').hidden)
+  render()
+}
+async function refresh() {
+  rows = await db.list()
+  render()
+}
+$('search').oninput = render
+function download(blob,name) {
+  const link = node('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+}
+function detail(r) {
+  $('item-cover').replaceChildren(cover(r))
+  $('item-category').replaceChildren(...(r.categories || []).map(name=>node('span',name,'badge')))
+  $('item-category').hidden=!r.categories?.length
+  $('archived').hidden=!r.archived
+  $('move').replaceChildren(icon(r.archived?'ArchiveRestore':'Archive'))
+  $('move').title=r.archived?'Move to inbox':'Archive'
+  $('move').setAttribute('aria-label',$('move').title)
+  $('item-star').setAttribute('aria-pressed',!!r.starred)
+  $('annotation').parentElement.hidden=!r.note
+  $('item-original').classList.toggle('url',!!webLink(r.original))
+
+  $('date').replaceChildren(stamp(r.created,true))
+  $('item-title').textContent = r.title || (webLink(r.original)?.hostname ?? 'Note')
+  $('item-original').textContent = r.original
+  $('annotation').textContent = r.note
+  const url = webLink(r.original)
+  $('open-link').hidden = !url
+  $('open-link').removeAttribute('href')
+  if (url) $('open-link').href = url.href
+  $('files').replaceChildren()
+  r.files.forEach((f,i)=>{
+    const button = node('button',null,'secondary')
+    button.append(icon('Download'),node('span',f.name,'truncate'))
+    button.onclick = ()=>download(r.blobs[i].slice(0,f.size,'application/octet-stream'),f.name)
+    $('files').append(button)
+    if (/\.txt$/i.test(f.name) && f.size <= 256*1024) {
+      const viewer = node('details')
+      viewer.append(node('summary','Read text file'))
+      viewer.ontoggle = async ()=>{
+        if (!viewer.open || viewer.childElementCount>1) return
+        const content = node('pre','Opening…')
+        viewer.append(content)
+        try { content.textContent = await r.blobs[i].text() }
+        catch { content.textContent = 'Unable to open file.' }
+      }
+      $('files').append(viewer)
+    }
+  })
+}
+function pending() {
+  $('pending-files').replaceChildren()
+  files.forEach((f,i)=>{
+    const remove = node('button',null,'quiet')
+    remove.type = 'button'
+    remove.setAttribute('aria-label','Remove '+f.name)
+    remove.append(icon('Paperclip'),node('span',f.name,'truncate'),icon('X'))
+    remove.onclick = ()=>{files.splice(i,1); pending()}
+    $('pending-files').append(remove)
+  })
+}
+let editFiles = []
+function reset(r) {
+  editing = r
+  $('capture').reset()
+  for (const key of ['title','original','note']) $(key).value = r?.[key] || ''
+  files = r ? r.files.map((f,i)=>new File([r.blobs[i]],f.name,{type:f.type})) : []
+  editFiles=files.slice()
+  pending()
+  scene=r?.scene ?? null
+  starred=!!r?.starred
+  $('category').value=(r?.categories || []).join(', ')
+  $('category-field').hidden=!r
+  $('toggle-category').setAttribute('aria-expanded',!!r)
+  $('quick').classList.toggle('editing',!!r)
+  $('edit-actions').hidden=!r
+  $('close-composer').hidden=!!r
+  if (r) $('edit-actions').append($('save'))
+  else $('save-error').before($('save'))
+  $('save').replaceChildren(r?'Save changes':'Save',icon(r?'Check':'ArrowRight'))
+  paintDraft()
+  $('note-field').hidden = !r
+  $('toggle-note').setAttribute('aria-expanded',String(!!r))
+  $('quick').querySelector('h1').textContent = r ? 'Edit capture' : 'Quick Save'
+  $('save-error').textContent = ''
+}
+function clearFilters() {
+  $('search').value=''
+  $('type').value=''
+  category=''
+}
+function hasChanges() {
+  const changedFields = ['title','original','note'].some(k=>$(k).value!==(editing?.[k] || ''))
+  const changedFiles = editing ? files.length!==editing.files.length ||
+    files.some((f,i)=>f!==editFiles[i]) : files.length>0
+  return changedFields || changedFiles || starred!==!!editing?.starred || scene!==(editing?.scene ?? null)
+      || $('category').value!==(editing?.categories || []).join(', ')
+}
+function navigate(next,r,scope) {
+  if (busy) return
+  if (next==='quick' && !r && !editing && !$('quick').hidden) {
+    $('original').focus()
+    return true
+  }
+  if (hasChanges()) {
+    if (!confirm('Discard unsaved changes?')) return
+  }
+  $('notice').hidden = true
+  panel = next
+  current = next === 'detail' ? r : null
+  reset(next === 'quick' ? r : null)
+  if (current) detail(r)
+  if (scope) {view=scope; clearFilters()}
+  render()
+  $(next).scrollTop = 0
+  if (!wide.matches) window.scrollTo(0,0)
+  if (next === 'quick' && !editing) $('original').focus()
+  return true
+}
+for (const a of document.querySelectorAll('[data-view],.brand')) a.onclick = e=>{
+  e.preventDefault()
+  if (!navigate(a.dataset.view==='quick'?'quick':'browse',null,a.dataset.view==='quick'?null:a.dataset.view || 'inbox')) return
+  if (a.id==='find') $('search').focus()
+}
+$('compose').onclick = ()=>navigate('quick')
+$('back').onclick = ()=>navigate('browse')
+$('close-composer').onclick = ()=>navigate('browse')
+$('cancel-edit').onclick = ()=>navigate('detail',editing)
+for (const a of document.querySelectorAll('[data-scope]')) a.onclick=e=>{
+  e.preventDefault()
+  view=a.dataset.scope
+  render()
+}
+$('toggle-category').onclick=()=>{
+  $('category-field').hidden=!$('category-field').hidden
+  $('toggle-category').setAttribute('aria-expanded',!$('category-field').hidden)
+  if (!$('category-field').hidden) $('category').focus()
+}
+document.addEventListener('keydown',e=>{
+  if (busy || document.querySelector('dialog[open],:popover-open') || e.metaKey || e.ctrlKey || e.altKey) return
+  if (e.key==='Escape' && (panel!=='browse' || !$('quick').hidden)) {
+    e.preventDefault()
+    $(editing?'cancel-edit':'close-composer').click()
+  } else if (!e.target.matches('input,textarea,select')) {
+    if (e.key==='/') { e.preventDefault(); $('find').click() }
+    if (e.key==='n') { e.preventDefault(); $('compose').click() }
+  }
+})
+$('edit').onclick = ()=>navigate('quick',current)
+$('attach').onclick = ()=>$('attachments').click()
+$('attachments').onchange = e=>{
+  try {
+    const next = files.concat([...e.target.files])
+    db.checkFiles(next)
+    files = next
+    pending()
+    $('save-error').textContent = ''
+  } catch (err) { $('save-error').textContent = message(err) }
+  e.target.value = ''
+}
+$('toggle-note').onclick = ()=>{
+  $('note-field').hidden = !$('note-field').hidden
+  $('toggle-note').setAttribute('aria-expanded',String(!$('note-field').hidden))
+  if (!$('note-field').hidden) $('note').focus()
+}
+$('capture').onkeydown = e=>{
+  if (e.key==='Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault()
+    $('capture').requestSubmit()
+  }
+}
+async function commit(operation,success) {
+  if (busy) return
+  busy = true
+  $('main').inert = $('backups').disabled = true
+  let committed = false
+  try {
+    const saved = await operation()
+    committed = true
+    reset()
+    busy = false
+    navigate('browse',null,saved?.archived?'archive':'inbox')
+    busy = true
+    await refresh()
+    notify(success)
+  } catch (err) {
+    if (committed) notify(success+'. Reload to refresh.',true)
+    else if ($('quick').hidden) notify(message(err),true)
+    else $('save-error').textContent = message(err)
+  } finally {
+    busy = $('main').inert = $('backups').disabled = false
+  }
+}
+$('capture').onsubmit = e=>{
+  e.preventDefault()
+  const original = $('original').value.trim()
+  if (!original) { $('save-error').textContent='Enter a link or text.'; return }
+  const categories = [...new Set($('category').value.split(',').map(s=>s.trim()).filter(Boolean))]
+  if (categories.length>20 || categories.some(s=>s.length>100)) {
+    $('save-error').textContent='Use up to 20 categories of at most 100 characters each.'
+    return
+  }
+  const fields={original,title:$('title').value.trim(),note:$('note').value,categories,starred,scene}
+  commit(()=>db.save(fields,files,editing),'Saved on this device')
+}
+$('delete').onclick = ()=>{
+  const selected = current
+  if (confirm('Delete “'+label(selected).slice(0,100)+'” and its files?')) commit(()=>db.remove(selected),'Deleted')
+}
+$('backups').onclick = async e=>{
+  e.preventDefault()
+  if (busy) return
+  $('utilities').hidePopover()
+  $('report').textContent=''
+  $('backup').showModal()
+  const persisted = await navigator.storage?.persisted?.().catch(()=>false)
+  $('storage').textContent = persisted ? 'Persistent storage enabled.' : 'Storage may be cleared by your browser.'
+}
+$('close').onclick = ()=>$('backup').close()
+$('persist').onclick = async ()=>{
+  const ok = await navigator.storage?.persist?.().catch(()=>false)
+  $('storage').textContent = ok ? 'Persistent storage enabled.' : 'Persistence unavailable. Keep regular backups.'
+}
+async function transfer(action) {
+  if (busy) return
+  busy = true
+  $('report').textContent = 'Working…'
+  $('backup').oncancel = e=>e.preventDefault()
+  for (const b of $('backup').querySelectorAll('button')) b.disabled = true
+  try { $('report').textContent = await action() }
+  catch (err) { $('report').textContent = err instanceof SyntaxError ? 'Invalid JSON backup.' : message(err) }
+  finally {
+    for (const b of $('backup').querySelectorAll('button')) b.disabled = false
+    $('backup').oncancel = null
+    busy = false
+  }
+}
+for (const ext of ['tar','json']) $(ext).onclick = ()=>transfer(async()=>{
+  download(await db.backup(ext==='tar'),'knowledge-inbox.'+ext)
+  return 'Download requested. Check your downloads.'
+})
+$('restore').onclick = ()=>$('import').click()
+$('import').onchange = e=>{
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file || !confirm('Add missing captures from this backup? Existing items will stay unchanged.')) return
+  transfer(async()=>{
+    const {added,skipped} = await db.restore(file)
+    const result = added+' restored · '+skipped+' skipped'
+    try { await refresh() } catch { return result+'. Reload to refresh.' }
+    return result
+  })
+}
+async function readiness() {
+  // A failed install can leave serviceWorker.ready pending indefinitely.
+  const waiting = setTimeout(()=> {
+    $('ready').textContent='Offline access unconfirmed. Reconnect and reload.'
+  },15000)
+  try {
+    await navigator.serviceWorker.register('./sw.js')
+    const registration = await navigator.serviceWorker.ready
+    const channel = new MessageChannel()
+    channel.port1.onmessage = e=>{
+      clearTimeout(waiting)
+      $('ready').textContent = e.data ? 'Ready offline' : 'Offline cache incomplete'
+    }
+    registration.active.postMessage('ready',[channel.port2])
+  } catch {
+    clearTimeout(waiting)
+    $('ready').textContent='Offline launch unavailable'
+  }
+}
+appearance()
+reset()
+$('page-title').textContent = 'Inbox'
+layout()
+readiness()
+refresh().catch(err=>notify('Cannot load local inbox. '+message(err),true))

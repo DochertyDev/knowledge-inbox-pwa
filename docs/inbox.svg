@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-labelledby="title">
+  <title id="title">Knowledge Inbox</title>
+  <defs>
+    <linearGradient id="cards" x2="0" y2="1">
+      <stop stop-color="#cedeff"/>
+      <stop offset="1" stop-color="#7975ef"/>
+    </linearGradient>
+    <linearGradient id="left" x2="0.6" y2="1">
+      <stop stop-color="#7352dc"/>
+      <stop offset="1" stop-color="#302078"/>
+    </linearGradient>
+    <linearGradient id="right" x2="0.3" y2="1">
+      <stop stop-color="#c6afff"/>
+      <stop offset="1" stop-color="#6644e6"/>
+    </linearGradient>
+  </defs>
+  <path fill="#45349c" d="M7 34 48 13 89 34 48 61Z"/>
+  <g transform="skewY(-26)">
+    <rect x="15" y="33" width="40" height="47" rx="5" fill="url(#cards)"/>
+    <rect x="28" y="46" width="40" height="47" rx="5" fill="#c7baff"/>
+    <rect x="41" y="59" width="40" height="44" rx="5" fill="#ffbfce"/>
+  </g>
+  <path fill="url(#left)" d="M7 34 48 54V91L11 72Q7 70 7 65Z"/>
+  <path fill="url(#right)" d="M89 34 48 54V91L85 72Q89 70 89 65Z"/>
+  <path fill="#fff" opacity=".15" d="M7 34 48 54 89 34 48 75Z"/>
+  <path fill="none" stroke="#f2eaff" stroke-opacity=".55" stroke-width="1.5" d="M8 35 48 55 88 35"/>
+</svg>

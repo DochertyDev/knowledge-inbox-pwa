@@ -1,0 +1,411 @@
+"""Run with Python, playwright and system Chromium. Uses temporary profiles only."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import os, shutil, subprocess, threading, json, hashlib
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from playwright.sync_api import sync_playwright, expect
+
+subprocess.run(['node','build.mjs'],check=True)
+temp=TemporaryDirectory()
+root=Path(temp.name)
+app=root/'knowledge-inbox-pwa'
+shutil.copytree('dist',app)
+shots=Path('evidence')
+shots.mkdir(exist_ok=True)
+requests=[]
+class Static(SimpleHTTPRequestHandler):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,directory=str(root),**kwargs)
+    def log_message(self,*args): pass
+    def translate_path(self,path):
+        return str(app/path.removeprefix('/knowledge-inbox-pwa/').lstrip('/'))
+    def do_GET(self):
+        requests.append((self.command,self.path,self.headers.get('Referer')))
+        if self.path in ('/knowledge-inbox-pwa/index.html','/index.html'):
+            self.send_response(301)
+            self.send_header('Location',self.path.removesuffix('index.html'))
+            self.end_headers()
+            return
+        if self.path not in allowed:
+            return self.send_error(404)
+        super().do_GET()
+
+allowed={base+name for base in ('/', '/knowledge-inbox-pwa/') for name in ['',*[f.name for f in app.iterdir()]]}
+server=ThreadingHTTPServer(('127.0.0.1',0),Static)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+url=f'http://127.0.0.1:{server.server_port}/knowledge-inbox-pwa/'
+errors=[]
+def page(ctx):
+    p=ctx.new_page()
+    p.set_default_timeout(5000)
+    p.on('dialog',lambda d:d.accept())
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
+    p.on('requestfailed',lambda r:errors.append((r.url,r.failure)))
+    p.goto(url)
+    expect(p.locator('#ready')).to_have_text('Ready offline')
+    return p
+
+def shot(name):
+    expect(p.locator('#notice')).to_be_hidden()
+    expect(p.locator('#ready')).to_have_text('Ready offline')
+    p.wait_for_timeout(550)
+    assert p.evaluate('''[...document.querySelectorAll('use')].filter(u=>u.ownerSVGElement.getClientRects().length).every(u=>u.getBBox().width>0)''')
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    p.screenshot(path=shots/(name+'.png'),animations='disabled')
+
+def add(title,original,filename=None):
+    if not p.locator('#quick').is_visible(): p.click('[data-view=quick]' if mobile else '#compose')
+    if title in ['Coastal paths','Sketchbook','A guide to tidal pools']:
+        p.click('#draft-icon')
+        art={'Coastal paths':'alpine','Sketchbook':'dunes','A guide to tidal pools':'forest'}[title]
+        p.click(f'#art-gallery [aria-label="{art}"]')
+    p.fill('#title',title)
+    p.fill('#original',original)
+    if filename:
+        p.set_input_files('#attachments',{'name':filename,'mimeType':'text/plain','buffer':payload})
+        p.click('#favorite')
+        p.click('#toggle-category')
+        p.fill('#category','Field notes, Coast')
+        p.click('#draft-icon')
+        p.click('[aria-label="isles"]')
+        p.click('#toggle-note')
+        p.fill('#note','Look for tidal pools')
+        shot(device+'-quick')
+    p.click('#save')
+    expect(p.locator('.result').first).to_contain_text(title)
+    expect(p.locator('#original')).to_have_value('')
+
+def download(selector):
+    with p.expect_download() as event: p.click(selector)
+    return event.value.path().read_bytes()
+
+def restore(data,ext,expected):
+    p.set_input_files('#import',{'name':'backup.'+ext,'mimeType':'application/octet-stream','buffer':data})
+    expect(p.locator('#report')).to_contain_text(expected)
+
+def offline():
+    ctx.set_offline(True)
+    response=p.reload()
+    assert response.from_service_worker
+    expect(p.locator('#ready')).to_have_text('Ready offline')
+
+payload=b'Field notes 17: low tide at noon.'
+external=[]
+def profile(mobile=False):
+    c=b.new_context(viewport={'width':390,'height':844} if mobile else {'width':1366,'height':850},
+                    is_mobile=mobile,has_touch=mobile)
+    c.on('request',lambda r:external.append(r.url) if not r.url.startswith((url,'blob:')) else None)
+    return c
+
+with sync_playwright() as playwright:
+    b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
+    print('Chromium',b.version)
+    # Serve the identical files at both scopes, redirecting explicit index requests.
+    for base in [url.removesuffix('knowledge-inbox-pwa/'),url]:
+        ctx=playwright.chromium.launch_persistent_context('',executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
+        p=ctx.new_page()
+        p.goto(base+'index.html')
+        assert p.url==base
+        session=ctx.new_cdp_session(p)
+        session.send('Page.enable')
+        manifest=session.send('Page.getAppManifest')
+        assert not manifest['errors'] and manifest['url']==base+'manifest.webmanifest',manifest
+        diagnostics=session.send('Page.getInstallabilityErrors')
+        print(base,'installability diagnostics',diagnostics)
+        assert not diagnostics['installabilityErrors'],diagnostics
+        expect(p.locator('#ready')).to_have_text('Ready offline')
+        offline()
+        assert p.goto(base+'index.html').from_service_worker
+        expect(p.locator('#ready')).to_have_text('Ready offline')
+        ctx.close()
+    print('Root and project canonical redirect, offline directory and index aliases OK')
+    for mobile in [False,True]:
+        device='mobile' if mobile else 'desktop'
+        ctx=profile(mobile)
+        p=page(ctx)
+        session=ctx.new_cdp_session(p)
+        session.send('Page.enable')
+        manifest=session.send('Page.getAppManifest')
+        assert not manifest['errors'],manifest
+        assert manifest['url']==url+'manifest.webmanifest'
+        print(device,'installability diagnostics',session.send('Page.getInstallabilityErrors'))
+        if not p.locator('#quick').is_visible(): p.click('[data-view=quick]' if mobile else '#compose')
+        p.click('#draft-icon')
+        p.click('[aria-label="coast"]')
+        p.click('#toggle-category')
+        p.fill('#category','Nature')
+        p.set_input_files('#attachments',{'name':'tides.txt','mimeType':'text/plain','buffer':b'High tide at six.'})
+        if mobile:
+            p.fill('#title','Birds of the estuary')
+            p.fill('#original','https://example.org/shorebirds')
+            p.click('#save')
+            expect(p.locator('.result')).to_have_count(1)
+        else: add('Birds of the estuary','https://example.org/shorebirds')
+        p.fill('#search','shorebirds')
+        p.click('.result')
+        assert download('#files button')==b'High tide at six.'
+        expect(p.locator('#open-link')).to_have_attribute('href','https://example.org/shorebirds')
+        p.click('.dock [data-view=inbox]' if mobile else '#views [data-view=inbox]')
+        expect(p.locator('.result')).to_have_count(1)
+        offline()
+        add('A guide to tidal pools','https://example.org/low-tide')
+        add('Coastal paths','https://example.org/footpaths')
+        p.click('.result')
+        p.click('#edit')
+        p.fill('#original','https://example.org/trails')
+        p.click('#save')
+        # An edit leaves the count unchanged. Wait for reset and refresh.
+        expect(p.locator('#original')).to_have_value('')
+        expect(p.locator('#backups')).to_be_enabled()
+        expect(p.locator('.result')).to_have_count(3)
+        p.fill('#search','trails')
+        expect(p.locator('.result')).to_have_count(1)
+        p.fill('#search','')
+        add('Sketchbook','Try a warmer shade of indigo.')
+        add('Sunday field trip','Bring binoculars and a waterproof notebook.','survey.txt')
+        for term,n in [('binoculars',1),('pools',2),('ESTUARY',1),('low-tide',1),('absent',0),('',5)]:
+            p.fill('#search',term)
+            expect(p.locator('.result')).to_have_count(n)
+        p.reload()
+        if mobile: p.click('.dock [data-view=inbox]')
+        expect(p.locator('.result')).to_have_count(5)
+        assert p.evaluate('''async()=>{
+            const cache=await caches.open((await caches.keys())[0])
+            return (await cache.keys()).every(r=>!r.url.includes('?') && r.url.startsWith(location.href))
+        }''')
+        if not mobile:
+            p.fill('#search','no results')
+            p.fill('#original','Draft survives a filter change')
+            p.fill('#search','')
+            expect(p.locator('#original')).to_be_visible()
+            expect(p.locator('#original')).to_have_value('Draft survives a filter change')
+            p.click('#close-composer')
+        shot(device+'-inbox')
+        if mobile:
+            for width in (320,360,412,768):
+                p.set_viewport_size({'width':width,'height':800})
+                assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            p.set_viewport_size({'width':390,'height':844})
+        p.click('.dock [data-view=starred]' if mobile else '#views [data-view=starred]')
+        expect(p.locator('.result')).to_have_count(1)
+        p.click('.result')
+        p.click('#move')
+        p.click('[data-scope=archive]' if mobile else '#views [data-view=archive]')
+        expect(p.locator('.result')).to_have_count(1)
+        p.click('.result')
+        p.click('#move')
+        p.click('.dock [data-view=inbox]' if mobile else '#views [data-view=inbox]')
+        p.click('#expand-filters')
+        p.select_option('#category-choice','Coast')
+        expect(p.locator('.result')).to_have_count(1)
+        p.select_option('#category-choice','')
+        p.select_option('#type','link')
+        expect(p.locator('.result')).to_have_count(3)
+        p.select_option('#type','')
+        p.click('#expand-filters')
+        p.select_option('#sort-picker','oldest')
+        expect(p.locator('.result').first).to_contain_text('Birds')
+        p.select_option('#sort-picker','new')
+        p.click('#settings')
+        p.select_option('#layout','gallery')
+        p.select_option('#theme','dark')
+        p.click('#appearance .primary')
+        shot(device+'-gallery')
+        p.reload()
+        if mobile: p.click('.dock [data-view=inbox]')
+        expect(p.locator('#list')).to_have_attribute('data-layout','gallery')
+        expect(p.locator('html')).to_have_attribute('data-theme','dark')
+        p.click('#settings')
+        p.click('#defaults')
+        p.click('#appearance .primary')
+        p.click('.result')
+        p.click('#files summary')
+        expect(p.locator('#files pre')).to_have_text(payload.decode())
+        shot(device+'-detail')
+        assert download('#files button')==payload
+        p.click('#edit')
+        shot(device+'-editor')
+        p.click('#cancel-edit')
+        expect(p.locator('#detail')).to_be_visible()
+        p.click('#edit')
+        p.fill('#title','Sunday at the estuary')
+        p.click('#save')
+        expect(p.locator('.result').first).to_contain_text('Sunday at')
+        p.click('.result')
+        assert download('#files button')==payload
+        p.click('#more'); p.click('#backups')
+        p.evaluate("navigator.storage.persist=async()=>false")
+        p.click('#persist')
+        expect(p.locator('#storage')).to_contain_text('unavailable')
+        if mobile: shot('mobile-backup')
+        tar=download('#tar')
+        metadata=download('#json')
+        assert len(json.loads(metadata)['captures'])==5
+        p.click('#close')
+        p.click('#delete')
+        expect(p.locator('.result')).to_have_count(4)
+        p.close()
+        p=page(ctx)
+        expect(p.locator('.result')).to_have_count(4)
+        p.locator('.result').last.click()
+        p.click('#delete')
+        expect(p.locator('.result')).to_have_count(3)
+        ctx.close()
+        print(device,'offline CRUD, search, download and reopen OK')
+    for ext,data in [('tar',tar),('json',metadata)]:
+        ctx=profile()
+        p=page(ctx)
+        offline()
+        p.click('#more'); p.click('#backups')
+        if ext=='tar':
+            damaged=bytearray(tar)
+            damaged[tar.index(payload)]^=1
+            restore(bytes(damaged),ext,'damaged')
+            restore(tar[:-1],ext,'damaged')
+            p.evaluate("""() => {
+              const add=IDBObjectStore.prototype.add
+              let count=0
+              IDBObjectStore.prototype.add=function(...args){
+                if (++count===2) {
+                  IDBObjectStore.prototype.add=add
+                  throw new DOMException('Full','QuotaExceededError')
+                }
+                return add.apply(this,args)
+              }
+            }""")
+            restore(data,ext,'Storage full')
+        else:
+            restore(b'{',ext,'Invalid')
+            bad=json.loads(data)
+            bad['captures'][-1]['original']=None
+            restore(json.dumps(bad).encode(),ext,'Invalid')
+        assert p.evaluate("import('./store.js').then(async db=>(await db.list()).length)") == 0
+        if ext=='tar':
+            p.evaluate('''() => {
+              const add=IDBObjectStore.prototype.add
+              IDBObjectStore.prototype.add=function(...args){
+                IDBObjectStore.prototype.add=add
+                const result=add.apply(this,args)
+                result.onsuccess=()=>this.transaction.abort()
+                return result
+              }
+            }''')
+            restore(data,ext,'interrupted')
+            assert p.evaluate("import('./store.js').then(async db=>(await db.list()).length)") == 0
+        restore(data,ext,'5 restored')
+        restore(data,ext,'5 skipped')
+        if ext=='tar': shot('desktop-restore')
+        p.click('#close')
+        p.reload()
+        expect(p.locator('.result')).to_have_count(5)
+        p.click('.result')
+        expect(p.locator('#item-title')).to_have_text('Sunday at the estuary')
+        expect(p.locator('#item-star')).to_have_attribute('aria-pressed','true')
+        expect(p.locator('#item-category')).to_contain_text('Coast')
+        expect(p.locator('#item-cover use')).to_have_attribute('href','#isles')
+        if ext=='tar':
+            assert download('#files button')==payload
+            p.locator('.result').last.click()
+            assert download('#files button')==b'High tide at six.'
+            p.click('#more'); p.click('#backups')
+            assert json.loads(download('#json'))==json.loads(metadata)
+        else: expect(p.locator('#files button')).to_have_count(0)
+        ctx.close()
+        print(ext,'restore, corruption and repeat OK')
+    # Upgrade a synthetic v1 database before the entry point opens.
+    ctx=profile()
+    ctx.add_init_script("""if (location.pathname==='/knowledge-inbox-pwa/') {
+      const req=indexedDB.open('knowledge-inbox:/knowledge-inbox-pwa/',1)
+      req.onupgradeneeded=()=>req.result.createObjectStore('captures',{keyPath:'id'}).add({
+        id:'fixture',title:'Legacy capture',original:'Seed',note:'',created:123,files:[],blobs:[]
+      })
+      req.onsuccess=()=>req.result.close()
+    }""")
+    p=page(ctx)
+    expect(p.locator('.result')).to_contain_text('Legacy capture')
+    assert p.evaluate("""async()=>{
+      const db=await import('./store.js')
+      const a=await db.save({original:'first'},[new File(['one'],'same.txt')])
+      const b=await db.save({original:'second'},[new File(['two'],'same.txt')])
+      await db.remove(a)
+      const [remaining,legacy]=await db.list()
+      if(legacy.id!=='fixture'||remaining.id!==b.id||await remaining.blobs[0].text()!=='two') return false
+      await db.save({original:'updated'},[],b)
+      try {await db.remove(b); return false} catch(e) {if(!e.message.includes('elsewhere'))throw e}
+      return (await db.list())[0].blobs.length===0
+    }""")
+    fixture={'version':4,'captures':[{'id':'legacy-42','created':'2024-01-02T10:00:00Z',
+              'title':None,'original':'Fixture text','note':None,'archived':False}]*2}
+    p.click('#more'); p.click('#backups')
+    restore(json.dumps(fixture).encode(),'json','1 restored · 1 skipped')
+    shot('desktop-compatibility')
+    ctx.close()
+    print('v1 migration, same-name attachment isolation, stale edit and cleanup OK')
+
+    # Keep the profile on disk, replace a shell, shut down Chromium and launch offline.
+    def persistent():
+        return playwright.chromium.launch_persistent_context(str(root/'profile'),
+            executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
+    ctx=persistent()
+    p=page(ctx)
+    mobile=False
+    session=ctx.new_cdp_session(p)
+    session.send('Page.enable')
+    diagnostics=session.send('Page.getInstallabilityErrors')
+    print('Persistent browser diagnostics',diagnostics)
+    assert not diagnostics['installabilityErrors']
+    p.fill('#original','Draft under quota pressure')
+    p.evaluate('''() => {
+      const add=IDBObjectStore.prototype.add
+      IDBObjectStore.prototype.add=function(){
+        IDBObjectStore.prototype.add=add
+        throw new DOMException('Full','QuotaExceededError')
+      }
+    }''')
+    p.click('#save')
+    expect(p.locator('#save-error')).to_contain_text('Storage full')
+    expect(p.locator('#original')).to_have_value('Draft under quota pressure')
+    expect(p.locator('.result')).to_have_count(0)
+    add('Update check','A record survives a shell replacement.')
+    sw=app/'sw.js'
+    sw.write_text(sw.read_text().replace("prefix + '","prefix + 'second-"))
+    index=app/'index.html'
+    index.write_text(index.read_text().replace('<title>Knowledge Inbox','<title>Updated Inbox'))
+    p.evaluate("""async()=>{
+      const reg=await navigator.serviceWorker.ready
+      await reg.update()
+    }""")
+    p.wait_for_function('async()=>!!(await navigator.serviceWorker.ready).waiting')
+    # Observe from outside /knowledge-inbox-pwa/ so reopening cannot keep the old worker alive.
+    observer=ctx.new_page()
+    observer_url=url.removesuffix('knowledge-inbox-pwa/')+'observer'
+    observer.route(observer_url,lambda route:route.fulfill(content_type='text/html',body='<title>Observer</title>'))
+    observer.goto(observer_url)
+    observer.evaluate("""async scope=>{
+      const reg=await navigator.serviceWorker.getRegistration(scope)
+      window.replacement=reg.waiting
+      if (!window.replacement) throw Error('Missing waiting worker')
+    }""",url)
+    p.close()
+    observer.wait_for_function("() => window.replacement.state === 'activated'")
+    observer.close()
+    p=page(ctx)
+    expect(p).to_have_title('Updated Inbox')
+    expect(p.locator('.result')).to_contain_text('Update check')
+    assert p.evaluate('caches.keys().then(keys=>keys.length)')==1
+    ctx.close()
+    ctx=persistent()
+    ctx.set_offline(True)
+    p=page(ctx)
+    expect(p.locator('.result')).to_contain_text('Update check')
+    expect(p).to_have_title('Updated Inbox')
+    ctx.close()
+    print('Worker update, cache retirement and offline browser process restart OK')
+    assert not errors,errors
+    assert not external,external
+
+    assert all(path in allowed and (not ref or (path=='/knowledge-inbox-pwa/sw.js' and ref==url+'sw.js')) and method=='GET' for method,path,ref in requests),set((method,path,ref) for method,path,ref in requests if ref or path not in allowed)
+    print('Static GETs only, at most worker self-referrer. File SHA256',hashlib.sha256(payload).hexdigest())
+    b.close()
+server.shutdown()

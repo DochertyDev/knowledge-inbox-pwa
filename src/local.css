@@ -1,0 +1,75 @@
+#notice { position:fixed; bottom:6rem; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--surface); padding:10px 16px; border-radius:12px; z-index:12 }
+#notice[hidden], [hidden] {display:none!important}
+#ready,#empty,#backup p {color:var(--muted);line-height:1.55}
+#ready {font-size:.78rem;margin-right:auto}
+#backup {max-width:min(90vw,28rem);padding:22px}
+#backup p {font-size:.9rem;margin:12px 0}
+#backup h3 {margin-top:22px}
+#backup .secondary {margin-block:4px}
+#files button {max-width:100%;margin:5px 0}
+#detail p {white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0}
+#quick textarea {field-sizing:content;max-height:36vh;overflow:auto}
+#original {min-height:7rem}
+#list .row-copy strong {overflow-wrap:anywhere}
+@media(min-width:60rem){#back {display:none}}
+.sprite {position:absolute;width:0;height:0;overflow:hidden}
+#library #total {margin:0}
+#files summary {font-size:.875rem;color:var(--accent);cursor:pointer;padding:8px 0}
+#files pre {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--tint);border-radius:10px;padding:14px}
+
+.scene, #main .type-icon .scene, .art-button .scene, #art-gallery .scene {
+  display:block; width:100%; height:100%; stroke:none; fill:none;
+}
+#item-cover { overflow:hidden }
+#list .type-icon { flex:none }
+#categories [aria-pressed=true] { background:var(--tint) }
+#item-category { gap:5px }
+#item-category .badge, #suggestions button {max-width:100%;overflow-wrap:anywhere}
+#ready-home {margin-left:auto}
+#recent {display:flex;justify-content:space-between;margin-top:24px;color:var(--muted);font-size:.8rem}
+#facets select {flex:1;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
+#capture #category-field {align-items:center}
+#category {min-width:0;flex:1}
+#host {display:block;font-size:.85rem}
+#capture #title {width:calc(100% - 56px)}
+.edit-label {display:none}
+.editing .edit-label {display:block;color:var(--muted);font-size:.8125rem;margin:12px 0 5px}
+.editing #capture .writing {padding-top:8px}
+.editing #capture #title {font:400 1.375rem/1.25 Georgia,serif}
+.editing #capture textarea {min-height:4rem}
+.editing #capture #original {min-height:6rem}
+#empty .illustration {aspect-ratio:2.3;border-radius:50%;overflow:hidden}
+#list .snippet {flex-direction:row}
+#list .snippet svg {flex:none}
+#read #item-info {font-size:.75rem}
+#reader-toolbar {justify-content:space-between}
+#reader-toolbar #back {min-width:0;padding:0;font-size:.8125rem;gap:4px}
+#reader-toolbar .item-actions {flex:none}
+#item-original.url {overflow-wrap:anywhere}
+#detail .personal p {margin-top:5px}
+#notice {pointer-events:none}
+@media(width < 60rem) {
+  #main:has(#quick:not([hidden])) #browse {padding-top:0}
+  #reader-toolbar .item-actions button {width:36px;min-width:36px}
+  #quick .compose-bar {gap:4px}
+  #quick .compose-bar button {padding-inline:6px}
+}
+#recent #ready {margin:0}
+#explore #sort-picker {appearance:none;cursor:pointer}
+#sort-picker option {font-size:14px;color:var(--ink);background:var(--surface)}
+#edit-actions {display:flex;align-items:center;justify-content:space-between;position:sticky;top:-22px;
+  background:var(--surface);border-bottom:1px solid var(--line);padding:10px 0;margin-bottom:18px;z-index:3}
+#edit-actions #save {width:auto;padding:9px 14px;gap:6px}
+#quick.editing #capture .composer {box-shadow:none;border:none}
+#quick.editing #capture .writing {padding-inline:3px}
+#quick.editing #capture .compose-bar {padding-inline:0}
+#quick.editing #capture #original {margin:0;padding:8px;border:1px solid var(--line);border-radius:8px}
+#quick.editing #capture #title {padding:8px;border:1px solid var(--line);border-radius:8px}
+#quick.editing #capture #category-field {min-width:0}
+#quick.editing {background:var(--surface)}
+@media(width < 60rem) {
+  #quick.editing {background:transparent}
+  #quick.editing #capture .writing {padding-inline:14px}
+  #quick.editing #capture .compose-bar {padding-inline:7px}
+  #edit-actions {top:0;padding-inline:10px;margin-inline:-10px}
+}

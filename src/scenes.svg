@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+  <defs>
+    <linearGradient id="morning" x2="0" y2="1"><stop stop-color="#8ebccc"/><stop offset="1" stop-color="#fff2d3"/></linearGradient>
+    <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#9982be"/><stop offset=".7" stop-color="#ffb797"/></linearGradient>
+    <linearGradient id="night" x2="0" y2="1"><stop stop-color="#20294c"/><stop offset="1" stop-color="#9897cd"/></linearGradient>
+    <path id="fir" d="M0 0l-7 19 3-1-7 13 5-1-9 14h30L6 30l5 1-7-13 3 1Z"/>
+    <path id="birds" d="M0 0q6-1 9 4 4-6 11-6M26 8q4-1 7 3 2-5 8-5" fill="none" stroke="#28334a" stroke-width="1.8"/>
+  </defs>
+  <symbol id="coast" viewBox="0 0 400 174" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#morning)" d="M0 0h400v174H0z"/>
+    <circle cx="224" cy="62" r="32" fill="#ffca83"/>
+    <path fill="#87abb0" d="M0 61l58-16 89 33 43-4 28 14 124-22 58 7v60H0z"/>
+    <path fill="#4e919c" d="M0 91h400v83H0z"/>
+    <path fill="#f4d6a8" d="M0 103q320 4 204 25t149 46H0z"/>
+    <path fill="#26636c" d="M0 44l78 9 59 24 22 24-60 9 19 19 86 45H0z"/>
+    <path fill="#183e4d" d="M0 100l85 23 123 51H0zM400 78l-108 18-34 9h142z"/>
+    <path stroke="#e6eac9" stroke-width="2" d="M187 102h58m-29 6h52m-34 10h43m-71 16h63"/>
+    <use href="#birds" x="142" y="36"/>
+  </symbol>
+  <symbol id="alpine" viewBox="0 0 400 174" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#dusk)" d="M0 0h400v174H0z"/>
+    <circle cx="143" cy="71" r="38" fill="#ffdfae"/>
+    <path fill="#9e789e" d="M0 53l47 18 50-25 87 70 120-56 96 19v95H0z"/>
+    <path fill="#655b88" d="M0 121l130-37 15 6 72-68 66 68 40-16 77 38v62H0z"/>
+    <path fill="#3a416c" d="M217 22l-5 46-34 40 84-24 80 34 58-13v69H0v-54l94-28 48 21z"/>
+    <path fill="#ffdfd4" d="M173 64l44-42 41 42-28-13-7 11-7-21-14 17-8-5z"/>
+    <path fill="#252a50" d="M0 91l89 42 80 10 110-25 45-27 76-16v99H0z"/>
+  </symbol>
+  <symbol id="forest" viewBox="0 0 400 174" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#morning)" d="M0 0h400v174H0z"/>
+    <circle cx="205" cy="52" r="28" fill="#fff2ce"/>
+    <path fill="#77a599" d="M0 62Q40 0 177 83T400 37v137H0z"/>
+    <path fill="#43837b" d="M0 35Q115 64 187 115Q303 50 400 87v87H0z"/>
+    <g fill="#225759"><use href="#fir" transform="translate(105 15) scale(3)"/><use href="#fir" transform="translate(162 53) scale(1.8)"/><use href="#fir" transform="translate(249 39) scale(2)"/><use href="#fir" transform="translate(295 8) scale(3)"/>
+    <path d="M0 67l202 58 198-63v112H0z"/></g>
+    <path fill="#133b43" d="M0 72l89 20 121 82H0zM400 85l-71 15-168 74h239z"/>
+    <use href="#birds" x="175" y="35"/>
+  </symbol>
+  <symbol id="dunes" viewBox="0 0 400 174" preserveAspectRatio="xMidYMid slice">
+    <path fill="#fbe1bc" d="M0 0h400v174H0z"/>
+    <circle fill="#f67d49" cx="215" cy="68" r="46"/>
+    <path fill="#e7a061" d="M0 67q60-32 182 18t218-36v125H0z"/>
+    <path fill="#c9684b" d="M0 118q115 18 214-27t186 18v65H0z"/>
+    <path fill="#943f42" d="M0 96q54-18 157 20t243-18v76H0z"/>
+    <path fill="#562d43" d="M0 159q209-44 272-18t128-12v45H0z"/>
+    <use href="#birds" x="120" y="44"/>
+  </symbol>
+  <symbol id="moon" viewBox="0 0 400 174" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#night)" d="M0 0h400v174H0z"/>
+    <g fill="#fff4d8"><circle cx="182" cy="57" r="29"/><circle cx="80" cy="27" r="2"/><circle cx="248" cy="36" r="2"/><circle cx="221" cy="19" r="1"/><circle cx="151" cy="26" r="1"/><circle cx="118" cy="48" r="2"/><circle cx="290" cy="13" r="1"/></g>
+    <path fill="#4f527e" d="M0 83l85-31 128 60 80-48 107 12v98H0z"/>
+    <path fill="#343865" d="M0 81l104 13 85 24 130-51 81-3v110H0z"/>
+    <path fill="#828fc4" d="M0 118h400v56H0z"/>
+    <path fill="#171f43" d="M0 99l142 23-49 13 103 39H0zM400 66l-83 17-91 54 56 1-96 36h214z"/>
+    <path stroke="#ffe4d3" stroke-width="2" d="M170 122h29m-38 5h28m-17 7h26m-18 6h11"/>
+  </symbol>
+  <symbol id="isles" viewBox="0 0 400 174" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#dusk)" d="M0 0h400v174H0z"/>
+    <circle cx="228" cy="72" r="26" fill="#fff5d6"/>
+    <path fill="#a27189" d="M0 48l89 6 91 39 115-11 105-51v143H0z"/>
+    <path fill="#f09f87" d="M0 95h400v79H0z"/>
+    <path fill="#604774" d="M0 66l169 47H0zM400 63l-122 33-28 19h150z"/>
+    <path fill="#453459" d="M0 141l98-10 88 43H0zM400 113l-107 15-84 46h191z"/>
+    <path fill="#fff3dc" d="M201 65v54h-28zM205 80l18 39h-18z"/>
+    <path fill="#40324c" d="M169 122h60l-9 8h-40z"/>
+    <use href="#birds" x="132" y="41"/>
+  </symbol>
+</svg>
