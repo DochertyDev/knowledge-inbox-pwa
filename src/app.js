@@ -279,9 +279,16 @@ function filtered() {
   })
   return $('sort-picker').value==='oldest' ? matches.reverse() : matches
 }
+// These controls change the visible list without pushing a history entry.
+// Even clearing a control back to its default supersedes the saved snapshot.
+let listEditedBeforeLoad = false
+function listChanged() {
+  if (!loaded) listEditedBeforeLoad = true
+  render()
+}
 function filterCategory(name) {
   category = name
-  render()
+  listChanged()
 }
 function categories() {
   const names = [...new Set(rows.flatMap(r=>r.categories || []))].sort((a,b)=>a.localeCompare(b))
@@ -501,18 +508,18 @@ $('copy').onclick=async()=>{
   try {await navigator.clipboard.writeText(current.original); notify('Copied')}
   catch {notify('Select the text to copy it manually.')}
 }
-$('type').onchange = $('sort-picker').onchange = render
+$('type').onchange = $('sort-picker').onchange = listChanged
 $('category-choice').onchange = ()=>filterCategory($('category-choice').value)
 $('expand-filters').onclick = ()=>{
   $('facets').hidden=!$('facets').hidden
   $('expand-filters').setAttribute('aria-expanded',!$('facets').hidden)
-  render()
+  listChanged()
 }
 async function refresh() {
   rows = await db.list()
   render()
 }
-$('search').oninput = render
+$('search').oninput = listChanged
 function download(blob,name) {
   const link = node('a')
   link.href = URL.createObjectURL(blob)
@@ -709,6 +716,8 @@ function resumeNavigation() {
     const saved = JSON.parse(sessionStorage.getItem(navigationKey))
     if (!Array.isArray(saved) || !saved.some(([key])=>key===entry.key)) return
     for (const [key,value] of saved) entries.set(key,value)
+    // Keep other Back/Forward entries, but replace the stale current one.
+    if (listEditedBeforeLoad) return rememberEntry()
     const state = entries.get(entry.key)
     // A reload drops edits. A recovered Quick Save draft always takes priority.
     if (state && !restored && !hasChanges()) restoreEntry(state.edit ? state.origin : state)
@@ -758,7 +767,7 @@ for (const a of document.querySelectorAll('[data-scope]')) a.onclick=e=>{
   e.preventDefault()
   if (panel==='detail') panel='browse'
   view=a.dataset.scope
-  render()
+  listChanged()
 }
 $('toggle-category').onclick=()=>{
   $('category-field').hidden=!$('category-field').hidden

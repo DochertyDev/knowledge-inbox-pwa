@@ -209,6 +209,72 @@ with sync_playwright() as playwright:
         ctx.close()
     print('Offline open/read failures, drafts, same-name files, selection, history and backups OK')
 
+    # List edits do not push history entries. A blank draft must not let the
+    # pre-reload snapshot replace a newer query, filter or sort during recovery.
+    for failure,control in [('open','search'),('read','search'),('read','type'),('open','sort')]:
+        ctx=profile()
+        p=page(ctx)
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.save({title:'North',original:'Shoreline'},[])
+          await new Promise(resolve=>setTimeout(resolve,10))
+          await db.save({title:'South',original:'https://example.org/'},[])
+        }""")
+        p.click('#views [data-view=inbox]')
+        p.fill('#search','South')
+        # One normal reload loads the fixtures and confirms saved navigation.
+        offline()
+        expect(p.locator('#search')).to_have_value('South')
+        expect(p.locator('.result')).to_have_count(1)
+        p.add_init_script("""{
+          const open=indexedDB.open.bind(indexedDB)
+          const failure='%s'
+          let first=true
+          indexedDB.open=(...args)=>{
+            if (first) {
+              first=false
+              if (failure==='open') throw new DOMException('Denied','SecurityError')
+              const getAll=IDBIndex.prototype.getAll
+              IDBIndex.prototype.getAll=function(){
+                IDBIndex.prototype.getAll=getAll
+                this.objectStore.transaction.abort()
+              }
+              return open(...args)
+            }
+            // Keep Retry pending until the last control edit has landed.
+            const pending={}
+            window.finishRetry=()=>{
+              const request=open(...args)
+              request.onsuccess=()=>{pending.result=request.result; pending.onsuccess()}
+            }
+            return pending
+          }
+        }""" % failure)
+        offline()
+        expect(p.locator('#retry')).to_be_visible()
+        expect(p.locator('#original')).to_have_value('')
+        if control=='search': p.fill('#search','North')
+        p.click('#retry')
+        if control=='type':
+            p.click('#expand-filters')
+            p.select_option('#type','text')
+        if control=='sort': p.select_option('#sort-picker','oldest')
+        p.evaluate('finishRetry()')
+        expect(p.locator('#list')).to_have_attribute('aria-busy','false')
+        expect(p.locator('#search')).to_have_value('North' if control=='search' else '')
+        if control=='type':
+            expect(p.locator('#facets')).to_be_visible()
+            expect(p.locator('#type')).to_have_value('text')
+        if control=='sort': expect(p.locator('#sort-picker')).to_have_value('oldest')
+        targets=['North','South'] if control=='sort' else ['North']
+        expect(p.locator('.result strong')).to_have_text(targets)
+        p.click('#select-results')
+        p.click('#select-visible')
+        assert p.locator('#list input:checked').evaluate_all(
+            "boxes=>boxes.map(box=>box.getAttribute('aria-label'))")==['Select '+name for name in targets]
+        ctx.close()
+        print('Offline retry preserves list and selection',failure,control)
+
     # Selection is scoped to visible results and never persisted in history.
     for mobile in [False,True]:
         ctx=profile(mobile)
