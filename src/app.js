@@ -468,6 +468,7 @@ $('backups').onclick = async e=>{
   const persisted = await navigator.storage?.persisted?.().catch(()=>false)
   $('storage').textContent = persisted ? 'Persistent storage enabled.' : 'Storage may be cleared by your browser.'
 }
+$('backup').onclose = ()=>$('conflicts').replaceChildren()
 $('close').onclick = ()=>$('backup').close()
 $('persist').onclick = async ()=>{
   const ok = await navigator.storage?.persist?.().catch(()=>false)
@@ -476,6 +477,7 @@ $('persist').onclick = async ()=>{
 async function transfer(action) {
   if (busy) return
   busy = true
+  $('conflicts').replaceChildren()
   $('report').textContent = 'Working…'
   $('backup').oncancel = e=>e.preventDefault()
   for (const b of $('backup').querySelectorAll('button')) b.disabled = true
@@ -495,11 +497,28 @@ $('restore').onclick = ()=>$('import').click()
 $('import').onchange = e=>{
   const file = e.target.files[0]
   e.target.value = ''
-  if (!file || !confirm('Add missing captures from this backup? Existing items will stay unchanged.')) return
+  if (!file || !confirm('Add missing captures and recover missing files? Existing edits and files will be kept.')) return
   transfer(async()=>{
-    const {added,skipped} = await db.restore(file)
-    const result = added+' restored · '+skipped+' skipped'
-    try { await refresh() } catch { return result+'. Reload to refresh.' }
+    const {added,skipped,recovered,conflicts} = await db.restore(file)
+    const result = added+' restored · '+skipped+' skipped · '+
+      recovered+(recovered===1?' file':' files')+' recovered · '+
+      conflicts.length+(conflicts.length===1?' conflict':' conflicts')
+    for (const {local,name,blob,reason} of conflicts) {
+      const choice = node('div')
+      const keep = node('button','Keep local','secondary')
+      const copy = node('button','Download backup copy','secondary')
+      keep.onclick = ()=>choice.remove()
+      copy.onclick = ()=>download(blob,name)
+      choice.append(node('p',label(local).slice(0,90)+' — '+name+' · '+reason),keep,' ',copy)
+      $('conflicts').append(choice)
+    }
+    try {
+      await refresh()
+      if (panel==='detail' && current) {
+        current = rows.find(r=>r.id===current.id)
+        if (current) detail(current)
+      }
+    } catch { return result+'. Reload to refresh.' }
     return result
   })
 }
