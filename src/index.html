@@ -53,6 +53,11 @@
           </button>
         </div>
         <form id="capture" autocomplete="off" spellcheck="false">
+          <div id="draft-status" hidden>
+            <span id="draft-message" role="status"></span>
+            <button type="button" class="quiet" id="omit-files" hidden>Remove missing files</button>
+            <button type="button" class="quiet" id="clear-draft">Clear draft</button>
+          </div>
           <div class="surface composer">
             <div class="writing">
 <button id="draft-icon" type="button" class="art-button" aria-label="Choose capture artwork"></button>
