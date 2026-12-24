@@ -49,20 +49,28 @@ export function list() {
   })
 }
 
+export function displayTitle(row) {
+  return row.title || (row.original.trim() ? '' : row.files[0].name)
+}
+
 export function search(rows,query) {
   const q = query.trim().toLowerCase()
-  return rows.filter(r => [r.title,r.original,r.note,...(r.categories || [])].some(v => v.toLowerCase().includes(q)))
+  return rows.filter(r => [displayTitle(r),r.original,r.note,...(r.categories || [])].some(v => v.toLowerCase().includes(q)))
 }
 
 function check(ok) {
   if (!ok) throw Error('Invalid or unsupported backup or capture.')
 }
 
-function normalize(row) {
+export function hasContent(original,files) {
+  return !!original.trim() || files.length > 0
+}
+
+function normalize(row,files) {
   check(typeof row?.id === 'string' && /^[\w-]{1,128}$/.test(row.id))
   const {id, original, created} = row
   const title = row.title ?? '', note = row.note ?? ''
-  check(typeof original === 'string' && original.trim() && typeof title === 'string' && typeof note === 'string')
+  check(typeof original === 'string' && hasContent(original,files) && typeof title === 'string' && typeof note === 'string')
   check(['number','string'].includes(typeof created) && Number.isFinite(new Date(created).getTime()))
   check(new Blob([title,original,note]).size <= 512*1024)
   const {starred=false, archived=false, categories=[], scene=null} = row
@@ -85,7 +93,7 @@ export function checkFiles(files) {
 
 export async function save(fields,files,previous) {
   checkFiles(files)
-  const row = normalize({...previous, ...fields, id:previous?.id ?? crypto.randomUUID(), created:previous?.created ?? Date.now()})
+  const row = normalize({...previous, ...fields, id:previous?.id ?? crypto.randomUUID(), created:previous?.created ?? Date.now()},files)
   row.revision = crypto.randomUUID()
   row.files = await Promise.all(files.map(async f => ({
     name:f.name, size:f.size, type:f.type, sha256:await digest(f)
@@ -134,8 +142,8 @@ export async function restore(file) {
     {manifest:JSON.parse(await file.text())}
   check(manifest?.version === (full ? 5 : 4) && Array.isArray(manifest.captures))
   const rows = manifest.captures.map(raw=>{
-    const row = normalize(raw)
-    check(Array.isArray(raw.files ?? []))
+    check(raw && Array.isArray(raw.files ?? []))
+    const row = normalize(raw,raw.files ?? [])
     checkFiles(raw.files ?? [])
     const files = (raw.files ?? []).map(({name,size,type,sha256})=>{
       check(type == null || (typeof type === 'string' && type.length <= 255))
@@ -151,7 +159,8 @@ export async function restore(file) {
       try {
         const seen = new Set(keys.result)
         for (const row of rows) {
-          if (seen.has(row.id)) { stats.skipped++; continue }
+          // JSON has metadata only. Leave file-only IDs available for TAR recovery.
+          if (!hasContent(row.original,row.files) || seen.has(row.id)) { stats.skipped++; continue }
           store.add(row)
           seen.add(row.id)
           stats.added++

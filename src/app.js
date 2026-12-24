@@ -5,7 +5,8 @@ import * as db from './store.js'
 const $ = id => document.getElementById(id)
 const wide = matchMedia('(min-width:60rem)')
 function label(r) {
-  if (r.title) return r.title
+  const title = db.displayTitle(r)
+  if (title) return title
   const url=webLink(r.original)
   if (url) return url.host+(url.pathname==='/'?'':url.pathname)
   const text=r.original.trim().replace(/\s+/g,' ')
@@ -62,7 +63,11 @@ function artwork(index) {
 function cover(r) {
   return artwork(r.scene ?? [...r.id].reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%scenes.length)
 }
+function updateSave() {
+  $('save').disabled = !db.hasContent($('original').value,files)
+}
 function paintDraft() {
+  updateSave()
   $('draft-icon').replaceChildren(scene===null && editing ? cover({...editing,scene:null}) : artwork(scene ?? 0))
   $('favorite').setAttribute('aria-pressed',starred)
   const url = webLink($('original').value)
@@ -121,7 +126,7 @@ function filtered() {
     if (!inView(r,view) || (category && !r.categories?.includes(category))) return false
     if (type==='file') return r.files.length
     if (type==='note') return r.note.trim()
-    if (type==='text') return !webLink(r.original)
+    if (type==='text') return r.original.trim() && !webLink(r.original)
     if (type==='link') return webLink(r.original)
     return true
   })
@@ -202,7 +207,7 @@ function render() {
     mark.append(cover(r))
     const copy = node('span',null,'row-copy')
     const snippet = node('span',null,'snippet')
-    snippet.append(node('span',url ? url.host.replace(/^www\./,'') : 'Note','truncate'),stamp(r.created))
+    snippet.append(node('span',url ? url.host.replace(/^www\./,'') : r.original.trim() ? 'Note' : 'File','truncate'),stamp(r.created))
     if (r.archived) snippet.append(node('small','Archived'))
     if (r.files.length) snippet.append(icon('Paperclip'))
     if (r.categories?.length) snippet.append(node('span',r.categories[0],'badge truncate'))
@@ -270,13 +275,14 @@ function detail(r) {
   $('move').setAttribute('aria-label',$('move').title)
   $('item-star').setAttribute('aria-pressed',!!r.starred)
   $('annotation').parentElement.hidden=!r.note
-  $('item-original').classList.toggle('url',!!webLink(r.original))
+  const url = webLink(r.original)
+  $('item-original').classList.toggle('url',!!url)
 
   $('date').replaceChildren(stamp(r.created,true))
-  $('item-title').textContent = r.title || (webLink(r.original)?.hostname ?? 'Note')
+  $('item-title').textContent = db.displayTitle(r) || url?.hostname || 'Note'
+  $('copy').hidden = !r.original.trim()
   $('item-original').textContent = r.original
   $('annotation').textContent = r.note
-  const url = webLink(r.original)
   $('open-link').hidden = !url
   $('open-link').removeAttribute('href')
   if (url) $('open-link').href = url.href
@@ -301,6 +307,7 @@ function detail(r) {
   })
 }
 function pending() {
+  updateSave()
   $('pending-files').replaceChildren()
   files.forEach((f,i)=>{
     const remove = node('button',null,'quiet')
@@ -446,7 +453,7 @@ async function commit(operation,success) {
 $('capture').onsubmit = e=>{
   e.preventDefault()
   const original = $('original').value.trim()
-  if (!original) { $('save-error').textContent='Enter a link or text.'; return }
+  if (!db.hasContent(original,files)) return
   const categories = [...new Set($('category').value.split(',').map(s=>s.trim()).filter(Boolean))]
   if (categories.length>20 || categories.some(s=>s.length>100)) {
     $('save-error').textContent='Use up to 20 categories of at most 100 characters each.'
