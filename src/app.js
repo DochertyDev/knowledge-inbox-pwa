@@ -15,6 +15,7 @@ function label(r) {
 const message = e => e.name === 'QuotaExceededError' ?
   'Storage full. Free space and try again. No changes made.' : e.message
 let rows = [], current, editing, files = [], panel = wide.matches ? 'browse' : 'quick', busy = false
+let loaded = false
 let timer
 function notify(text,error=false) {
   $('notice').hidden = false
@@ -203,7 +204,7 @@ $('omit-files').onclick = ()=>{
 }
 
 function updateSave() {
-  $('save').disabled = missing.length>0 || !db.hasContent($('original').value,files)
+  $('save').disabled = !loaded || missing.length>0 || !db.hasContent($('original').value,files)
 }
 function paintDraft() {
   $('draft-icon').replaceChildren(cover({scene,id:editing?.id,files,blobs:files}))
@@ -390,6 +391,7 @@ for (const action of ['archive','restore','add','remove']) {
 }
 
 function render() {
+  if (!loaded) return layout()
   categories()
   const recent = !wide.matches && panel==='quick' && !editing
   const found = recent ? rows.filter(r=>!r.archived).slice(0,4) : filtered()
@@ -406,6 +408,8 @@ function render() {
   for (const name of ['inbox','starred','archive']) $('count-'+name).textContent=rows.filter(r=>inView(r,name)).length
   const empty = $('empty')
   empty.hidden = !!found.length || recent
+  $('load-state').hidden = !recent || !!found.length
+  if (!$('load-state').hidden) $('load-status').textContent = 'No recent captures.'
   if (!empty.hidden) {
     const narrowed = category || $('type').value || $('search').value
     empty.querySelector('.illustration').replaceChildren(artwork(0))
@@ -707,7 +711,7 @@ function resumeNavigation() {
     for (const [key,value] of saved) entries.set(key,value)
     const state = entries.get(entry.key)
     // A reload drops edits. A recovered Quick Save draft always takes priority.
-    if (state && !restored) restoreEntry(state.edit ? state.origin : state)
+    if (state && !restored && !hasChanges()) restoreEntry(state.edit ? state.origin : state)
   } catch {} // Ignore stale tab state.
 }
 function navigate(next,r,scope,replace=false) {
@@ -831,7 +835,7 @@ async function commit(operation,success,source) {
 $('capture').onsubmit = e=>{
   e.preventDefault()
   const original = $('original').value.trim()
-  if (missing.length || !db.hasContent(original,files)) return
+  if (!loaded || missing.length || !db.hasContent(original,files)) return
   const categories = [...new Set($('category').value.split(',').map(s=>s.trim()).filter(Boolean))]
   if (categories.length>20 || categories.some(s=>s.length>100)) {
     $('save-error').textContent='Use up to 20 categories of at most 100 characters each.'
@@ -918,7 +922,7 @@ async function readiness() {
     const channel = new MessageChannel()
     channel.port1.onmessage = e=>{
       clearTimeout(waiting)
-      $('ready').textContent = e.data ? 'Ready offline' : 'Offline cache incomplete'
+      $('ready').textContent = e.data ? 'App cached offline' : 'Offline cache incomplete'
     }
     registration.active.postMessage('ready',[channel.port2])
   } catch {
@@ -926,9 +930,43 @@ async function readiness() {
     $('ready').textContent='Offline launch unavailable'
   }
 }
+
+async function loadInbox(retry=false) {
+  const button = $('retry')
+  const status = $('load-status')
+  if (button.getAttribute('aria-disabled')==='true') return
+  button.setAttribute('aria-disabled','true')
+  $('list').setAttribute('aria-busy','true')
+  status.textContent = 'Loading local inbox…'
+  try {
+    if (retry) await db.reopen()
+    rows = await db.list()
+  } catch (error) {
+    const blocked = ['BlockedError','TimeoutError'].includes(error.name)
+    status.replaceChildren(node('strong','Can’t load your local inbox'),
+      blocked ? 'Close other Inbox tabs, then retry here.' :
+        'Check that your browser allows storage for this site, then retry.')
+    button.hidden = false
+    button.removeAttribute('aria-disabled')
+    return
+  } finally {
+    $('list').setAttribute('aria-busy','false')
+  }
+  const focus = document.activeElement===button
+  button.hidden = true
+  loaded = true
+  $('backups').disabled = false
+  updateSave()
+  render()
+  // Keep navigation performed while storage was unavailable.
+  if (!entries.size) resumeNavigation()
+  if (focus && document.activeElement===document.body)
+    ($('list').querySelector('.result') || ($('quick').hidden ? $('search') : $('original'))).focus()
+}
 appearance()
 reset()
 restoreDraft()
 layout()
 readiness()
-refresh().then(resumeNavigation).catch(err=>notify('Cannot load local inbox. '+message(err),true))
+$('retry').onclick = ()=>loadInbox(true)
+loadInbox()

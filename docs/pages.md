@@ -25,7 +25,7 @@ a base URL rewrite. Keep exports, evidence and browser profiles outside it.
    Approve the environment deployment if prompted. Each subsequent release
    also requires a manual run. Keep the box clear for a validation-only run.
 4. Open the deployment URL in a fresh profile. Verify the manifest and worker
-   use the project path, wait for **Ready offline**, then test offline reload,
+   use the project path, wait for **App cached offline**, then test offline reload,
    an attachment and backup round-trip with synthetic data. Check installation
    and standalone relaunch on real target devices. Verify upgrades with a
    returning profile after closing all old app tabs.

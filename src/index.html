@@ -25,7 +25,7 @@
 <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
 </button>
 <div id="utilities" popover>
-<button id="backups"><svg aria-hidden="true"><use href="#Database"></use></svg>Backups</button>
+<button id="backups" disabled><svg aria-hidden="true"><use href="#Database"></use></svg>Backups</button>
 <button id="shortcuts"><svg aria-hidden="true"><use href="#Keyboard"></use></svg>Keyboard shortcuts</button>
 </div></header>
 <div id="draft-warning" role="alert"></div>
@@ -136,7 +136,11 @@
   </div>
   <p id="batch-error" role="alert"></p>
 </section>
-<div id="list"></div><div class="empty horizon" id="empty" hidden>
+<div id="load-state">
+  <div id="load-status" role="status" aria-atomic="true">Loading local inbox…</div>
+  <button class="primary" id="retry" hidden>Retry</button>
+</div>
+<div id="list" aria-busy="true"></div><div class="empty horizon" id="empty" hidden>
 <div class="illustration"></div><strong></strong><p></p><button class="primary cta"></button></div></section></div>
 <section id="detail" hidden><div id="read">
 <div class="detail-meta" id="reader-toolbar">

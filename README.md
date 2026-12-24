@@ -15,8 +15,10 @@ Save links, notes and files on your device. Search and organize them offline, wi
 ## Install
 
 1. While online, open the site from the logo above in Chrome.
-2. Wait for **Ready offline**, then choose **Install app** or **Add to Home screen** in Chrome’s menu.
+2. Wait for **App cached offline**, then choose **Install app** or **Add to Home screen** in Chrome’s menu.
 3. Launch Knowledge Inbox from its icon. You can now save and search offline.
+
+**App cached offline** confirms that the app can launch offline. Your captures load separately. If the inbox cannot load, keep this tab open and choose **Retry** after following the instructions in the list. You can keep drafting while Save and Backups are unavailable.
 
 ## Everyday use
 
