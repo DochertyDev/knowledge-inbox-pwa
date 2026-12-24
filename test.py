@@ -1,7 +1,8 @@
 """Run with Python, playwright and system Chromium. Uses temporary profiles only."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import os, shutil, subprocess, threading, json, hashlib
+from itertools import product
+import base64, os, shutil, subprocess, threading, json, hashlib
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright, expect
 
@@ -35,14 +36,14 @@ server=ThreadingHTTPServer(('127.0.0.1',0),Static)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{server.server_port}/knowledge-inbox-pwa/'
 errors=[]
-def page(ctx):
+def page(ctx,base=url):
     p=ctx.new_page()
     p.set_default_timeout(5000)
     p.on('dialog',lambda d:d.accept())
     p.on('pageerror',lambda e:errors.append(str(e)))
     p.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
     p.on('requestfailed',lambda r:errors.append((r.url,r.failure)))
-    p.goto(url)
+    p.goto(base)
     expect(p.locator('#ready')).to_have_text('Ready offline')
     return p
 
@@ -92,15 +93,112 @@ def offline():
 
 payload=b'Field notes 17: low tide at noon.'
 external=[]
-def profile(mobile=False):
+def profile(mobile=False,base=url):
     c=b.new_context(viewport={'width':390,'height':844} if mobile else {'width':1366,'height':850},
                     is_mobile=mobile,has_touch=mobile)
-    c.on('request',lambda r:external.append(r.url) if not r.url.startswith((url,'blob:')) else None)
+    c.on('request',lambda r:external.append(r.url) if not r.url.startswith((base,'blob:')) else None)
     return c
 
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    for base,mobile in product([url.removesuffix('knowledge-inbox-pwa/'),url],[False,True]):
+        ctx=profile(mobile,base)
+        ctx.add_init_script("""{
+          const create = URL.createObjectURL, revoke = URL.revokeObjectURL
+          const previews = new Set()
+          Object.defineProperty(HTMLHtmlElement.prototype,'previewCount',{get:()=>previews.size})
+          URL.createObjectURL = blob => {
+            const url = create(blob)
+            if (blob.type.startsWith('image/')) previews.add(url)
+            return url
+          }
+          URL.revokeObjectURL = url => { previews.delete(url); revoke(url) }
+        }""")
+        p=page(ctx,base)
+        offline()
+        def check_image(parent,width):
+            img=p.locator(parent+' img')
+            expect(img).to_be_visible()
+            expect(img).to_have_js_property('naturalWidth',width)
+            assert img.get_attribute('src').startswith('blob:')
+            expect(p.locator('html')).to_have_js_property('previewCount',0)
+        def image_file(name,width):
+            data=p.evaluate("""width=>{
+              const canvas=document.createElement('canvas')
+              canvas.width=width
+              canvas.height=360
+              const c=canvas.getContext('2d')
+              const sky=c.createLinearGradient(0,0,0,290)
+              sky.addColorStop(0,'#624d88')
+              sky.addColorStop(1,'#ffa171')
+              c.fillStyle=sky
+              c.fillRect(0,0,width,360)
+              c.fillStyle='#ffdb83'
+              c.beginPath()
+              c.arc(width/2,172,80,0,2*Math.PI)
+              c.fill()
+              for (const [i,color] of ['#955776','#573960','#222847'].entries()) {
+                c.fillStyle=color
+                c.beginPath()
+                c.moveTo(0,360)
+                for(let x=0;x<=width;x++)
+                  c.lineTo(x,195+50*i+36*Math.sin(x/75+i*2)+6*Math.sin(x/15+i))
+                c.lineTo(width,360)
+                c.fill()
+              }
+              return canvas.toDataURL().split(',')[1]
+            }""",width)
+            return {'name':name,'mimeType':'image/png','buffer':base64.b64decode(data)}
+        first=image_file('sunset.png',640)
+        second=image_file('ridge.png',360)
+        bad={'name':'broken.png','mimeType':'image/png','buffer':b'bad png'}
+        svg={'name':'link.svg','mimeType':'image/svg+xml','buffer':b'<svg xmlns="http://www.w3.org/2000/svg"/>'}
+        p.set_input_files('#attachments',[svg,bad,second,first])
+        check_image('#draft-icon',360)
+        p.click('[aria-label="Remove ridge.png"]')
+        check_image('#draft-icon',640)
+        p.click('[aria-label="Remove sunset.png"]')
+        expect(p.locator('html')).to_have_js_property('previewCount',0)
+        expect(p.locator('#draft-icon .scene')).to_be_visible()
+        p.click('#clear-draft')
+        p.fill('#title','Sunset over the ridge')
+        p.fill('#original','Color study for the trail guide.')
+        p.set_input_files('#attachments',first)
+        check_image('#draft-icon',640)
+        offline()
+        expect(p.locator('#draft-icon .scene')).to_be_visible()
+        expect(p.locator('#save')).to_be_disabled()
+        p.set_input_files('#attachments',first)
+        check_image('#draft-icon',640)
+        if base==url: shot(('mobile' if mobile else 'desktop')+'-image-draft')
+        p.click('#save')
+        check_image('.result',640)
+        p.click('.result')
+        check_image('#item-cover',640)
+        if base==url: shot(('mobile' if mobile else 'desktop')+'-image-reader')
+        assert download('#files button')==first['buffer']
+        p.click('#edit')
+        p.click('#pending-files button')
+        p.set_input_files('#attachments',second)
+        check_image('#draft-icon',360)
+        p.click('#draft-icon')
+        p.click('#art-gallery [aria-label="coast"]')
+        expect(p.locator('#draft-icon .scene')).to_be_visible()
+        p.click('#save')
+        expect(p.locator('.result .scene')).to_be_visible()
+        p.click('.result')
+        expect(p.locator('#item-cover .scene')).to_be_visible()
+        p.click('#edit')
+        p.click('#draft-icon')
+        p.click('#art-auto')
+        check_image('#draft-icon',360)
+        p.click('#save')
+        check_image('.result',360)
+        p.click('.result')
+        check_image('#item-cover',360)
+        ctx.close()
+        print('Offline image previews OK',base,mobile)
     for mobile in [False,True]:
         for action in ['save','discard']:
             ctx=profile(mobile)
@@ -270,6 +368,7 @@ with sync_playwright() as playwright:
         p.click('.result')
         expect(p.locator('#item-title')).to_have_text(name)
         expect(p.locator('#item-original')).to_be_empty()
+        if mobile: expect(p.locator('#item-cover img')).to_have_js_property('naturalWidth',192)
         assert download('#files button')==content
         p.click('#edit')
         p.fill('#original','Unfinished edit')
@@ -302,6 +401,7 @@ with sync_playwright() as playwright:
         expect(p.locator('.result')).to_contain_text('Shoreline survey')
         p.click('.result')
         expect(p.locator('#item-original')).to_be_empty()
+        if mobile: expect(p.locator('#item-cover img')).to_have_js_property('naturalWidth',192)
         assert download('#files button')==content
         ctx.close()
         print(device,'offline attachment-only capture, edit and restore OK')

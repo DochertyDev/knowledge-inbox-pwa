@@ -21,6 +21,7 @@ Save links, notes and files on your device. Search and organize them offline, wi
 ## Everyday use
 
 - **Quick Save** opens above recent captures on your phone. On desktop, select **Quick Save** beside the inbox. Paste a link, write a thought or attach a file, then choose **Save**. A file-only capture without a title displays the first filename.
+- **Automatic artwork** previews the first readable PNG, JPEG, GIF, WebP, AVIF or BMP attachment supported by your browser. Choose a scene to override it. Previews use local files only.
 - **Drafts** recover new Quick Save entries on reload in the same tab when session storage is available. Only file names and sizes are kept. Reselect files or choose **Remove missing files** before saving. **Clear draft**, confirmed discard and successful save remove the draft. Edits and backups exclude drafts.
 - **Inbox** shows active captures. Star a favorite, add comma-separated categories or archive a finished item. Choose **All** on mobile or **Search all** on desktop to include archived captures.
 - **Search** matches titles, links, text, notes and categories. Select a result to read or edit it. Opening an external link requires a connection. The inbox saves the address only.
