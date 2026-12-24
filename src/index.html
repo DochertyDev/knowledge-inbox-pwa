@@ -63,7 +63,6 @@
                 aria-label="Link or text"
                 placeholder="Paste a link or write something…"
                 rows="3"
-                required
               ></textarea>
               <label class="note-line" id="note-field" hidden>
                 <svg aria-hidden="true"><use href="#StickyNote"></use></svg>
@@ -88,7 +87,7 @@
                 title="Attach up to 5 files, 10 MiB total">
                 <svg aria-hidden="true"><use href="#Paperclip"></use></svg>
               </button>
-              <button type="button" class="icon star" id="favorite" aria-label="Star capture" title="Star capture"><svg aria-hidden="true"><use href="#Star"></use></svg></button></div></div><button type="submit" id="save" form="capture" class="primary save-button" aria-keyshortcuts="Control+Enter Meta+Enter">
+              <button type="button" class="icon star" id="favorite" aria-label="Star capture" title="Star capture"><svg aria-hidden="true"><use href="#Star"></use></svg></button></div></div><button type="submit" id="save" disabled form="capture" class="primary save-button" aria-keyshortcuts="Control+Enter Meta+Enter">
             Save
             <svg aria-hidden="true"><use href="#ArrowRight"></use></svg>
           </button>
@@ -139,7 +138,7 @@
 <p>Only on this device. Clearing browser data or losing this device can erase everything. Save a private copy regularly. Backups are unencrypted.</p>
 <button class="secondary" id="persist">Request persistent storage</button>
 <p id="storage" role="status"></p>
-<h3>Export</h3><p>TAR includes files. JSON contains text and metadata only. Saved links need internet to open.</p>
+<h3>Export</h3><p>TAR includes files. JSON contains text and metadata only. JSON restore skips file-only captures. Saved links need internet to open.</p>
 <button class="primary" id="tar">Download TAR</button> <button class="secondary" id="json">Download JSON</button>
 <h3>Restore</h3><p>TAR can recover missing files after a JSON restore. Your edits and existing files stay intact.</p>
 <input type="file" hidden id="import"><button class="secondary" id="restore">Choose backup</button>

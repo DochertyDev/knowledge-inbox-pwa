@@ -20,7 +20,7 @@ Save links, notes and files on your device. Search and organize them offline, wi
 
 ## Everyday use
 
-- **Quick Save** opens above recent captures on your phone. On desktop, select **Quick Save** beside the inbox. Paste a link or write a thought, add an optional title, note or file, then choose **Save**.
+- **Quick Save** opens above recent captures on your phone. On desktop, select **Quick Save** beside the inbox. Paste a link, write a thought or attach a file, then choose **Save**. A file-only capture without a title displays the first filename.
 - **Inbox** shows active captures. Star a favorite, add comma-separated categories or archive a finished item. Choose **All** on mobile or **Search all** on desktop to include archived captures.
 - **Search** matches titles, links, text, notes and categories. Select a result to read or edit it. Opening an external link requires a connection. The inbox saves the address only.
 
@@ -33,7 +33,7 @@ Your library stays in this browser profile. It does not sync automatically. Clea
 1. Open **⋯ → Backups → Download TAR** regularly and before moving devices. Keep the unencrypted file somewhere private, separate from the device.
 2. In the destination browser, open **⋯ → Backups → Choose backup** and select the TAR. Check the captures and open a few attachments before clearing the old library.
 
-JSON includes text and metadata but omits file contents. If you restored JSON first, choose the matching TAR to recover missing files. Restore keeps current edits and attachments. It counts new captures as restored, unchanged captures without conflicts as skipped, and files added to existing captures as recovered.
+JSON includes text and metadata but omits file contents. JSON restore skips file-only captures. If you restored JSON first, choose the matching TAR to recover missing files. Restore keeps current edits and attachments. It counts new captures as restored, unchanged captures without conflicts as skipped, and files added to existing captures as recovered.
 
 If a filename is already in use with different contents, the capture dates differ, or a file would exceed the attachment limits, choose **Keep local** or **Download backup copy** to save the file separately. Neither option replaces a local file. Importing the same TAR again leaves recovered files in place and reports any remaining conflicts.
 
