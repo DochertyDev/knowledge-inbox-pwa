@@ -15,6 +15,7 @@ function label(r) {
 const message = e => e.name === 'QuotaExceededError' ?
   'Storage full. Free space and try again. No changes made.' : e.message
 let rows = [], current, editing, files = [], panel = wide.matches ? 'browse' : 'quick', busy = false
+let loaded = false
 let timer
 function notify(text,error=false) {
   $('notice').hidden = false
@@ -203,7 +204,7 @@ $('omit-files').onclick = ()=>{
 }
 
 function updateSave() {
-  $('save').disabled = missing.length>0 || !db.hasContent($('original').value,files)
+  $('save').disabled = !loaded || missing.length>0 || !db.hasContent($('original').value,files)
 }
 function paintDraft() {
   $('draft-icon').replaceChildren(cover({scene,id:editing?.id,files,blobs:files}))
@@ -278,9 +279,15 @@ function filtered() {
   })
   return $('sort-picker').value==='oldest' ? matches.reverse() : matches
 }
+// These controls change the visible list without pushing a history entry.
+// Even clearing a control back to its default supersedes the saved snapshot.
+function listChanged() {
+  pendingNavigation = null
+  render()
+}
 function filterCategory(name) {
   category = name
-  render()
+  listChanged()
 }
 function categories() {
   const names = [...new Set(rows.flatMap(r=>r.categories || []))].sort((a,b)=>a.localeCompare(b))
@@ -390,6 +397,7 @@ for (const action of ['archive','restore','add','remove']) {
 }
 
 function render() {
+  if (!loaded) return layout()
   categories()
   const recent = !wide.matches && panel==='quick' && !editing
   const found = recent ? rows.filter(r=>!r.archived).slice(0,4) : filtered()
@@ -406,6 +414,8 @@ function render() {
   for (const name of ['inbox','starred','archive']) $('count-'+name).textContent=rows.filter(r=>inView(r,name)).length
   const empty = $('empty')
   empty.hidden = !!found.length || recent
+  $('load-state').hidden = !recent || !!found.length
+  if (!$('load-state').hidden) $('load-status').textContent = 'No recent captures.'
   if (!empty.hidden) {
     const narrowed = category || $('type').value || $('search').value
     empty.querySelector('.illustration').replaceChildren(artwork(0))
@@ -497,18 +507,18 @@ $('copy').onclick=async()=>{
   try {await navigator.clipboard.writeText(current.original); notify('Copied')}
   catch {notify('Select the text to copy it manually.')}
 }
-$('type').onchange = $('sort-picker').onchange = render
+$('type').onchange = $('sort-picker').onchange = listChanged
 $('category-choice').onchange = ()=>filterCategory($('category-choice').value)
 $('expand-filters').onclick = ()=>{
   $('facets').hidden=!$('facets').hidden
   $('expand-filters').setAttribute('aria-expanded',!$('facets').hidden)
-  render()
+  listChanged()
 }
 async function refresh() {
   rows = await db.list()
   render()
 }
-$('search').oninput = render
+$('search').oninput = listChanged
 function download(blob,name) {
   const link = node('a')
   link.href = URL.createObjectURL(blob)
@@ -611,6 +621,7 @@ function hasChanges() {
 // list controls and row IDs in this tab, never the capture or editor contents.
 const navigationKey = 'inbox-navigation-v1:' + new URL('.',import.meta.url).pathname
 const entries = new Map()
+let pendingNavigation
 let entry = history.state || {key:crypto.randomUUID(),index:0}
 let origin
 history.scrollRestoration = 'manual'
@@ -634,6 +645,8 @@ function returnToList(destination) {
   rememberEntry(destination.focus)
 }
 function rememberEntry(focus) {
+  // The loading layout is not a replacement for an unresolved reader or list.
+  if (pendingNavigation) return
   const state = snapshot(focus)
   entries.delete(entry.key)
   entries.set(entry.key,state)
@@ -643,7 +656,8 @@ function rememberEntry(focus) {
 function restoreEntry(state) {
   clearSelection()
   const find = id=>rows.find(row=>row.id===id)
-  if ((state.edit || state.panel==='detail') && !find(state.edit || state.selected))
+  // An editor and its originating reader can both refer to a deleted row.
+  while (loaded && (state.edit || state.panel==='detail') && !find(state.edit || state.selected))
     state = state.origin || {...state,panel:'browse',edit:null}
   origin = state.origin
   panel = state.panel
@@ -654,6 +668,14 @@ function restoreEntry(state) {
   $('sort-picker').value = state.sort
   $('facets').hidden = state.collapsed
   $('expand-filters').setAttribute('aria-expanded',!state.collapsed)
+  // Traversal can precede the first read. Show the destination controls now,
+  // but wait for rows before resolving IDs, restoring scroll or moving focus.
+  if (!loaded) {
+    pendingNavigation = state
+    if (state.edit || panel==='detail') panel='browse'
+    reset()
+    return layout()
+  }
   current = find(panel==='browse' && state.focus ? state.focus : state.selected)
   reset(find(state.edit))
   if (panel==='detail') detail(current)
@@ -700,14 +722,15 @@ window.addEventListener('pagehide',()=>{
     sessionStorage.setItem(navigationKey,JSON.stringify([...entries]))
   } catch {} // Browsing still works in memory when storage is blocked.
 })
-function resumeNavigation() {
+function readNavigation() {
+  // Back, Forward and pagehide need the whole tab history even if storage fails.
   try {
-    const saved = JSON.parse(sessionStorage.getItem(navigationKey))
-    if (!Array.isArray(saved) || !saved.some(([key])=>key===entry.key)) return
+    const saved = new Map(JSON.parse(sessionStorage.getItem(navigationKey)))
+    if (!saved.has(entry.key)) return
     for (const [key,value] of saved) entries.set(key,value)
     const state = entries.get(entry.key)
-    // A reload drops edits. A recovered Quick Save draft always takes priority.
-    if (state && !restored) restoreEntry(state.edit ? state.origin : state)
+    // Reload discards edits. A recovered Quick Save draft takes priority.
+    if (state && !restored) pendingNavigation = state.edit ? state.origin : state
   } catch {} // Ignore stale tab state.
 }
 function navigate(next,r,scope,replace=false) {
@@ -719,6 +742,7 @@ function navigate(next,r,scope,replace=false) {
   if (!canLeave()) return
   clearSelection()
   rememberEntry(r?.id)
+  pendingNavigation = null
   const destination = r && listDestination(r.id)
   if (!replace) {
     for (const [key,state] of entries) if (state.index>entry.index) entries.delete(key)
@@ -754,7 +778,7 @@ for (const a of document.querySelectorAll('[data-scope]')) a.onclick=e=>{
   e.preventDefault()
   if (panel==='detail') panel='browse'
   view=a.dataset.scope
-  render()
+  listChanged()
 }
 $('toggle-category').onclick=()=>{
   $('category-field').hidden=!$('category-field').hidden
@@ -831,7 +855,7 @@ async function commit(operation,success,source) {
 $('capture').onsubmit = e=>{
   e.preventDefault()
   const original = $('original').value.trim()
-  if (missing.length || !db.hasContent(original,files)) return
+  if (!loaded || missing.length || !db.hasContent(original,files)) return
   const categories = [...new Set($('category').value.split(',').map(s=>s.trim()).filter(Boolean))]
   if (categories.length>20 || categories.some(s=>s.length>100)) {
     $('save-error').textContent='Use up to 20 categories of at most 100 characters each.'
@@ -918,7 +942,7 @@ async function readiness() {
     const channel = new MessageChannel()
     channel.port1.onmessage = e=>{
       clearTimeout(waiting)
-      $('ready').textContent = e.data ? 'Ready offline' : 'Offline cache incomplete'
+      $('ready').textContent = e.data ? 'App cached offline' : 'Offline cache incomplete'
     }
     registration.active.postMessage('ready',[channel.port2])
   } catch {
@@ -926,9 +950,45 @@ async function readiness() {
     $('ready').textContent='Offline launch unavailable'
   }
 }
+
+async function loadInbox(retry=false) {
+  const button = $('retry')
+  const status = $('load-status')
+  if (button.getAttribute('aria-disabled')==='true') return
+  button.setAttribute('aria-disabled','true')
+  $('list').setAttribute('aria-busy','true')
+  status.textContent = 'Loading local inbox…'
+  try {
+    if (retry) await db.reopen()
+    rows = await db.list()
+  } catch (error) {
+    const blocked = ['BlockedError','TimeoutError'].includes(error.name)
+    status.replaceChildren(node('strong','Can’t load your local inbox'),
+      blocked ? 'Close other Inbox tabs, then retry here.' :
+        'Check that your browser allows storage for this site, then retry.')
+    button.hidden = false
+    button.removeAttribute('aria-disabled')
+    return
+  } finally {
+    $('list').setAttribute('aria-busy','false')
+  }
+  const focus = document.activeElement===button
+  button.hidden = true
+  loaded = true
+  $('backups').disabled = false
+  updateSave()
+  const destination = pendingNavigation
+  pendingNavigation = null
+  if (destination && !hasChanges()) restoreEntry(destination)
+  else render()
+  if (focus && document.activeElement===document.body)
+    ($('list').querySelector('.result') || ($('quick').hidden ? $('search') : $('original'))).focus()
+}
 appearance()
 reset()
 restoreDraft()
+readNavigation()
 layout()
 readiness()
-refresh().then(resumeNavigation).catch(err=>notify('Cannot load local inbox. '+message(err),true))
+$('retry').onclick = ()=>loadInbox(true)
+loadInbox()

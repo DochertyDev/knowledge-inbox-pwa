@@ -27,3 +27,10 @@ The phone views use Chromium touch emulation. Installation, soft keyboard behavi
 | --- | --- |
 | ![Desktop draft with a sunset thumbnail](desktop-image-draft.png) | ![Desktop result and reader with the same sunset](desktop-image-reader.png) |
 | ![Mobile draft with a sunset thumbnail](mobile-image-draft.png) | ![Mobile reader showing the full sunset](mobile-image-reader.png) |
+
+## Local inbox unavailable
+
+The app has launched offline. A draft with an attachment stays in Quick Save while the list offers Retry.
+
+![Desktop inbox with a local storage error and an unsaved draft](desktop-load-error.png)
+![Phone layout with Retry under Recent](mobile-load-error.png)

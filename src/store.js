@@ -7,26 +7,45 @@ let connection
 
 export function openDatabase() {
   if (connection) return connection
-  connection = new Promise((resolve, reject) => {
+  const attempt = new Promise((resolve, reject) => {
     const request = indexedDB.open(name, 2)
     request.onupgradeneeded = ({oldVersion}) => {
       if (oldVersion < 1) request.result.createObjectStore('captures', {keyPath:'id'})
       if (oldVersion < 2) request.transaction.objectStore('captures').createIndex('created','created')
     }
-    let blocked = false
+    // A second open can queue behind a blocked upgrade without its own blocked event.
+    let expired = false
+    const timeout = setTimeout(() => {
+      expired = true
+      reject(new DOMException('Storage did not respond.', 'TimeoutError'))
+    }, 15000)
     request.onblocked = () => {
-      blocked = true
-      reject(Error('Close other Inbox tabs and reload to upgrade.'))
+      clearTimeout(timeout)
+      expired = true
+      reject(new DOMException('Close other Inbox tabs and retry.', 'BlockedError'))
     }
-    request.onerror = () => reject(request.error)
+    request.onerror = () => { clearTimeout(timeout); reject(request.error) }
     request.onsuccess = () => {
       const db = request.result
-      if (blocked) return db.close()
-      db.onversionchange = () => { db.close(); connection = null }
+      clearTimeout(timeout)
+      if (expired) return db.close()
+      const forget = () => { if (connection === attempt) connection = null }
+      db.onclose = forget
+      db.onversionchange = () => { db.close(); forget() }
       resolve(db)
     }
   })
-  return connection
+  connection = attempt
+  attempt.catch(() => { if (connection === attempt) connection = null })
+  return attempt
+}
+
+// A failed read can also leave a resolved promise pointing at a closed database.
+export async function reopen() {
+  const previous = connection
+  connection = null
+  if (previous) (await previous).close()
+  return openDatabase()
 }
 
 // Schedule only IndexedDB operations inside the transaction. Resolve on commit.

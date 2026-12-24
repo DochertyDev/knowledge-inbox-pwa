@@ -46,12 +46,12 @@ def page(ctx,base=url):
     p.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
     p.on('requestfailed',lambda r:errors.append((r.url,r.failure)))
     p.goto(base)
-    expect(p.locator('#ready')).to_have_text('Ready offline')
+    expect(p.locator('#ready')).to_have_text('App cached offline')
     return p
 
 def shot(name):
     expect(p.locator('#notice')).to_be_hidden()
-    expect(p.locator('#ready')).to_have_text('Ready offline')
+    expect(p.locator('#ready')).to_have_text('App cached offline')
     p.wait_for_timeout(550)
     assert p.evaluate('''[...document.querySelectorAll('use')].filter(u=>u.ownerSVGElement.getClientRects().length).every(u=>u.getBBox().width>0)''')
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
@@ -91,7 +91,7 @@ def offline():
     ctx.set_offline(True)
     response=p.reload()
     assert response.from_service_worker
-    expect(p.locator('#ready')).to_have_text('Ready offline')
+    expect(p.locator('#ready')).to_have_text('App cached offline')
 
 payload=b'Field notes 17: low tide at noon.'
 external=[]
@@ -104,6 +104,210 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # An older tab can keep a real upgrade blocked even after onblocked fires.
+    ctx=profile()
+    holder=ctx.new_page()
+    holder.route(url,lambda route:route.fulfill(content_type='text/html',body='<link rel="icon" href="data:,">'))
+    holder.goto(url)
+    holder.evaluate("""()=>new Promise((resolve,reject)=>{
+      const req=indexedDB.open('knowledge-inbox:/knowledge-inbox-pwa/',1)
+      req.onupgradeneeded=()=>req.result.createObjectStore('captures',{keyPath:'id'}).add({
+        id:'legacy',title:'Tide chart',original:'North Bay',note:'',created:123,files:[],blobs:[]
+      })
+      req.onerror=()=>reject(req.error)
+      req.onsuccess=()=>{window.held=req.result; resolve()}
+    })""")
+    p=page(ctx)
+    retry=p.get_by_role('button',name='Retry',exact=True)
+    expect(retry).to_be_visible()
+    expect(p.locator('#load-status')).to_contain_text('other Inbox tabs')
+    p.fill('#original','Field notes')
+    retry.click()
+    expect(p.locator('#list')).to_have_attribute('aria-busy','true')
+    holder.close()
+    expect(p.locator('.result')).to_contain_text('Tide chart')
+    expect(p.locator('#original')).to_have_value('Field notes')
+    expect(p.locator('#save')).to_be_enabled()
+    ctx.close()
+    print('Blocked upgrade, queued retry and legacy record recovery OK')
+
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        expect(p.locator('#empty' if not mobile else '#load-status')).to_contain_text(
+            'Your inbox is clear' if not mobile else 'No recent captures')
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.save({title:'North Bay',original:'Shoreline'},[new File(['sand'],'beach.txt')])
+        }""")
+        if mobile:
+            p.fill('#title','Morning walk')
+        else:
+            # Leave a history entry whose saved view must not reset a new draft.
+            p.click('#views [data-view=starred]')
+        p.add_init_script("""{
+          const open=indexedDB.open.bind(indexedDB)
+          window.attempts=0
+          indexedDB.open=(...args)=>{
+            if (++attempts>2) return open(...args)
+            const req={error:new DOMException('Unavailable','UnknownError')}
+            window.failOpen=()=>req.onerror()
+            return req
+          }
+          const getAll=IDBIndex.prototype.getAll
+          IDBIndex.prototype.getAll=function(){
+            IDBIndex.prototype.getAll=getAll
+            this.objectStore.transaction.abort()
+          }
+        }""")
+        offline()
+        status=p.locator('#load-status[role=status]')
+        expect(status).to_have_text('Loading local inbox…')
+        expect(p.locator('#list')).to_have_attribute('aria-busy','true')
+        p.evaluate('failOpen()')
+        retry=p.get_by_role('button',name='Retry',exact=True)
+        expect(retry).to_be_visible()
+        if not mobile: p.fill('#search','Bay')
+        p.fill('#original','Check the tide before the morning walk.')
+        p.set_input_files('#attachments',{'name':'beach.txt','mimeType':'text/plain','buffer':payload})
+        p.press('#original','Control+Enter')
+        expect(p.locator('#save')).to_be_disabled()
+        expect(p.locator('#backups')).to_be_disabled()
+        expect(p.locator('#empty')).to_be_hidden()
+        expect(p.locator('#total')).to_have_text('')
+        expect(p.locator('#select-results')).to_be_hidden()
+        shot(('mobile' if mobile else 'desktop')+'-load-error')
+        retry.press('Enter')
+        expect(status).to_have_text('Loading local inbox…')
+        retry.press('Enter')
+        assert p.evaluate('attempts')==2
+        p.evaluate('failOpen()')
+        expect(retry).to_be_focused()
+        retry.click() # Open succeeds, read aborts
+        expect(retry).to_be_visible()
+        retry.click()
+        expect(p.locator('.result')).to_contain_text('North Bay')
+        assert p.evaluate('attempts')==4
+        if mobile: expect(p.locator('#title')).to_have_value('Morning walk')
+        else: expect(p.locator('#search')).to_have_value('Bay')
+        expect(p.locator('#original')).to_have_value('Check the tide before the morning walk.')
+        expect(p.locator('#pending-files')).to_contain_text('beach.txt')
+        p.click('#save')
+        expect(p.locator('.result')).to_have_count(2)
+        p.click('#select-results')
+        p.click('#select-visible')
+        expect(p.locator('#selected-count')).to_have_text('2 selected')
+        p.click('#cancel-batch')
+        p.locator('.result').last.click()
+        assert download('#files button')==b'sand'
+        p.go_back()
+        expect(p.locator('.result')).to_have_count(2)
+        p.click('#more'); p.click('#backups')
+        archive=download('#tar')
+        assert payload in archive and b'sand' in archive
+        restore(archive,'tar','0 restored · 2 skipped')
+        ctx.close()
+    print('Offline open/read failures, drafts, same-name files, selection, history and backups OK')
+
+    # List edits do not push history entries. A blank draft must not let the
+    # pre-reload snapshot replace a newer query, filter or sort during recovery.
+    for failure,control in [('open','back'),('read','forward'),('open','edit'),('read','edit'),
+                            ('open','search'),('read','search'),('read','type'),('open','sort')]:
+        ctx=profile()
+        p=page(ctx)
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.save({title:'North',original:'Shoreline'},[])
+          await new Promise(resolve=>setTimeout(resolve,10))
+          await db.save({title:'South',original:'https://example.org/'},[])
+        }""")
+        p.click('#find')
+        p.fill('#search','North')
+        p.click('#views [data-view=inbox]')
+        p.fill('#search','South')
+        # One normal reload loads the fixtures and confirms saved navigation.
+        offline()
+        expect(p.locator('#search')).to_have_value('South')
+        expect(p.locator('.result')).to_have_count(1)
+        p.add_init_script("""{
+          const open=indexedDB.open.bind(indexedDB)
+          const failure='%s'
+          let first=true
+          indexedDB.open=(...args)=>{
+            if (first) {
+              first=false
+              if (failure==='open') throw new DOMException('Denied','SecurityError')
+              const getAll=IDBIndex.prototype.getAll
+              IDBIndex.prototype.getAll=function(){
+                IDBIndex.prototype.getAll=getAll
+                this.objectStore.transaction.abort()
+              }
+              return open(...args)
+            }
+            // Keep Retry pending until the last control edit has landed.
+            const pending={}
+            window.finishRetry=()=>{
+              const request=open(...args)
+              request.onsuccess=()=>{pending.result=request.result; pending.onsuccess()}
+            }
+            return pending
+          }
+        }""" % failure)
+        offline()
+        expect(p.locator('#retry')).to_be_visible()
+        expect(p.locator('#original')).to_have_value('')
+        def traverse(direction,query):
+            direction()
+            expect(p.locator('#search')).to_have_value(query)
+        if control in ('back','forward','edit'):
+            traverse(p.go_back,'North')
+        if control=='edit':
+            p.fill('#search','Shore')
+            traverse(p.go_forward,'South')
+        if control=='search': p.fill('#search','North')
+        p.click('#retry')
+        if control=='forward': traverse(p.go_forward,'South')
+        if control=='edit':
+            traverse(p.go_back,'Shore')
+            traverse(p.go_forward,'South')
+            traverse(p.go_back,'Shore')
+            p.fill('#search','Shoreline')
+        if control=='type':
+            p.click('#expand-filters')
+            p.select_option('#type','text')
+        if control=='sort': p.select_option('#sort-picker','oldest')
+        p.evaluate('finishRetry()')
+        expect(p.locator('#list')).to_have_attribute('aria-busy','false')
+        def check_targets(query,targets):
+            scope='all' if control in ('back','forward','edit') and query!='South' else 'inbox'
+            expect(p.locator(f'#views [data-view={scope}]')).to_have_attribute('aria-current','page')
+            expect(p.locator('#search')).to_have_value(query)
+            expect(p.locator('.result strong')).to_have_text(targets)
+            p.click('#select-results')
+            p.click('#select-visible')
+            assert p.locator('#list input:checked').evaluate_all(
+                "boxes=>boxes.map(box=>box.getAttribute('aria-label'))")==['Select '+name for name in targets]
+            p.click('#cancel-batch')
+        if control=='type':
+            expect(p.locator('#facets')).to_be_visible()
+            expect(p.locator('#type')).to_have_value('text')
+        if control=='sort': expect(p.locator('#sort-picker')).to_have_value('oldest')
+        if control=='forward':
+            check_targets('South',['South'])
+            p.go_back()
+            check_targets('North',['North'])
+        elif control in ('back','edit'):
+            query='Shoreline' if control=='edit' else 'North'
+            check_targets(query,['North'])
+            p.go_forward()
+            check_targets('South',['South'])
+            p.go_back()
+            check_targets(query,['North'])
+        else:
+            check_targets('North' if control=='search' else '',['North','South'] if control=='sort' else ['North'])
+        ctx.close()
+        print('Offline retry preserves list and selection',failure,control)
+
     # Selection is scoped to visible results and never persisted in history.
     for mobile in [False,True]:
         ctx=profile(mobile)
@@ -513,10 +717,10 @@ with sync_playwright() as playwright:
         diagnostics=session.send('Page.getInstallabilityErrors')
         print(base,'installability diagnostics',diagnostics)
         assert not diagnostics['installabilityErrors'],diagnostics
-        expect(p.locator('#ready')).to_have_text('Ready offline')
+        expect(p.locator('#ready')).to_have_text('App cached offline')
         offline()
         assert p.goto(base+'index.html').from_service_worker
-        expect(p.locator('#ready')).to_have_text('Ready offline')
+        expect(p.locator('#ready')).to_have_text('App cached offline')
         p.fill('#original','Scope check')
         offline()
         expect(p.locator('#original')).to_have_value('Scope check')

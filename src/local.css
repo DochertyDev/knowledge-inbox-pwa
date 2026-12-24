@@ -120,3 +120,8 @@
 #list label input {accent-color:var(--accent); width:21px; height:21px; flex:none; margin:0 4px 0 10px; scroll-margin-block:12rem 5rem}
 #list[data-layout=gallery] .row:has(input:checked) {outline:2px solid var(--accent); outline-offset:-2px}
 #list[data-layout=gallery] label input {width:24px; height:24px; box-shadow:0 0 0 3px var(--surface); border-radius:3px}
+
+#load-state {margin-top:1rem; line-height:1.5; color:var(--muted)}
+#load-state:has(#retry:not([hidden])) {border-top:1px solid var(--line); padding-block:1.25rem}
+#load-status strong {display:block; font:1.4rem Georgia,serif; color:var(--ink); margin-bottom:.5rem}
+#retry {margin-top:1rem; min-height:44px}
