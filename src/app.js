@@ -313,6 +313,82 @@ function categories() {
     $('suggestions').append(pick)
   }
 }
+// Keep selection local to the rendered list, never in navigation or draft state.
+let selectedIds = null, visible = []
+function clearSelection() {
+  selectedIds = null
+  $('batch-category').value = ''
+  $('batch-form').hidden = true
+  $('categorize').setAttribute('aria-expanded','false')
+  $('batch-error').textContent = ''
+}
+function updateSelection() {
+  $('select-results').hidden = !!selectedIds || !visible.length
+  $('select-results').disabled = !!editing
+  $('batch').hidden = !selectedIds
+  if (!selectedIds) return
+  const archived = visible.filter(r=>selectedIds.has(r.id) && r.archived).length
+  $('selected-count').textContent = selectedIds.size+' selected'
+  $('select-visible').textContent = selectedIds.size===visible.length ? 'Clear selection' : 'Select visible'
+  for (const [id,count,title] of [['batch-archive',selectedIds.size-archived,'Archive'],['batch-restore',archived,'Restore']]) {
+    $(id).disabled = !count
+    $(id).textContent = title+(count ? ' ('+count+')' : '')
+  }
+  $('categorize').disabled = !selectedIds.size
+  const name = $('batch-category').value.trim()
+  const has = r=>r.categories?.includes(name)
+  $('batch-add').disabled = !name || name.includes(',') || !visible.some(r=>selectedIds.has(r.id) && !has(r))
+  $('batch-remove').disabled = !name || !visible.some(r=>selectedIds.has(r.id) && has(r))
+}
+$('select-results').onclick = ()=>{
+  selectedIds = new Set()
+  render()
+  $('select-visible').focus()
+}
+$('cancel-batch').onclick = ()=>{
+  clearSelection()
+  render()
+  $('select-results').focus()
+}
+$('select-visible').onclick = ()=>{
+  selectedIds = selectedIds.size===visible.length ? new Set() : new Set(visible.map(r=>r.id))
+  for (const input of $('list').querySelectorAll('input')) input.checked = !!selectedIds.size
+  updateSelection()
+}
+$('categorize').onclick = ()=>{
+  const form = $('batch-form')
+  form.hidden = !form.hidden
+  $('categorize').setAttribute('aria-expanded',!form.hidden)
+  if (!form.hidden) $('batch-category').focus()
+}
+$('batch-category').oninput = updateSelection
+for (const action of ['archive','restore','add','remove']) {
+  $('batch-'+action).onclick = async()=>{
+    if (busy || !selectedIds?.size) return
+    busy = $('main').inert = $('backups').disabled = true
+    $('batch-error').textContent = ''
+    let changed
+    try {
+      changed = await db.organize(visible.filter(r=>selectedIds.has(r.id)),action,$('batch-category').value.trim())
+    } catch (err) {
+      $('batch-error').textContent = 'Nothing saved. '+message(err)
+    } finally {
+      busy = $('main').inert = $('backups').disabled = false
+    }
+    if (!changed) return $('cancel-batch').focus()
+    rows = rows.map(r=>changed.get(r.id) || r)
+    if (panel==='detail' && changed.has(current.id)) {
+      current = changed.get(current.id)
+      detail(current)
+    }
+    clearSelection()
+    render()
+    notify(changed.size+(changed.size===1?' capture updated':' captures updated'))
+    const target = $('select-results').hidden ? ($('recent').hidden?'search':'original') : 'select-results'
+    $(target).focus()
+  }
+}
+
 function render() {
   categories()
   const recent = !wide.matches && panel==='quick' && !editing
@@ -342,14 +418,36 @@ function render() {
     action.textContent = narrowed ? 'Clear filters' : view==='inbox' ? 'Quick Save' : 'View inbox'
     action.onclick = ()=>navigate(!narrowed && view==='inbox'?'quick':'browse',null,narrowed?view:'inbox')
   }
+  visible = found
+  if (selectedIds) {
+    selectedIds = new Set(found.filter(r=>selectedIds.has(r.id)).map(r=>r.id))
+    if (!found.length || $('browse').hidden) clearSelection()
+  }
+  const start = $('select-results')
+  const parent = recent ? $('recent') : $('total').parentElement
+  if (start.parentElement!==parent) parent.append(start)
+  updateSelection()
   $('list').replaceChildren()
   for (const r of found) {
     const row = node('div',null,'row')
-    const result = node('a',null,'result')
-    result.rowId = r.id
-    result.href = '#'
-    result.onclick = e=>{e.preventDefault(); navigate('detail',r)}
-    if (current?.id === r.id) result.setAttribute('aria-current','true')
+    const result = node(selectedIds?'label':'a',null,'result')
+    if (selectedIds) {
+      const input = node('input')
+      input.type = 'checkbox'
+      input.setAttribute('aria-label','Select '+label(r))
+      input.checked = selectedIds.has(r.id)
+      input.onchange = ()=>{
+        if (input.checked) selectedIds.add(r.id)
+        else selectedIds.delete(r.id)
+        updateSelection()
+      }
+      result.append(input)
+    } else {
+      result.rowId = r.id
+      result.href = '#'
+      result.onclick = e=>{e.preventDefault(); navigate('detail',r)}
+      if (current?.id === r.id) result.setAttribute('aria-current','true')
+    }
     const url = webLink(r.original)
     const mark = node('span',null,'type-icon '+(url?'link':'text'))
     mark.append(cover(r))
@@ -362,14 +460,16 @@ function render() {
     copy.append(node('strong',label(r)),snippet)
     if (r.note) copy.append(node('span',r.note,'quote'))
     result.append(mark,copy)
+    row.append(result)
+    $('list').append(row)
+    if (selectedIds) continue
     const star = node('button',null,'icon star')
     star.setAttribute('aria-label','Star '+label(r).slice(0,64))
     star.setAttribute('aria-pressed',!!r.starred)
     star.append(icon('Star'))
     star.disabled = editing?.id===r.id
     star.onclick=()=>toggle(r,'starred')
-    row.append(result,star)
-    $('list').append(row)
+    row.append(star)
   }
 }
 async function toggle(r,field) {
@@ -541,6 +641,7 @@ function rememberEntry(focus) {
   if (entries.size>50) entries.delete(entries.keys().next().value)
 }
 function restoreEntry(state) {
+  clearSelection()
   const find = id=>rows.find(row=>row.id===id)
   if ((state.edit || state.panel==='detail') && !find(state.edit || state.selected))
     state = state.origin || {...state,panel:'browse',edit:null}
@@ -616,6 +717,7 @@ function navigate(next,r,scope,replace=false) {
     return true
   }
   if (!canLeave()) return
+  clearSelection()
   rememberEntry(r?.id)
   const destination = r && listDestination(r.id)
   if (!replace) {
@@ -661,7 +763,10 @@ $('toggle-category').onclick=()=>{
 }
 document.addEventListener('keydown',e=>{
   if (busy || document.querySelector('dialog[open],:popover-open') || e.metaKey || e.ctrlKey || e.altKey) return
-  if (e.key==='Escape' && (panel!=='browse' || !$('quick').hidden)) {
+  if (e.key==='Escape' && selectedIds) {
+    e.preventDefault()
+    $('cancel-batch').click()
+  } else if (e.key==='Escape' && (panel!=='browse' || !$('quick').hidden)) {
     e.preventDefault()
     $(editing?'cancel-edit':panel==='detail'?'back':'close-composer').click()
   } else if (!e.target.matches('input,textarea,select')) {

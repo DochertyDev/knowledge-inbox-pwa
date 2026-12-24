@@ -24,6 +24,7 @@ Save links, notes and files on your device. Search and organize them offline, wi
 - **Automatic artwork** previews the first readable PNG, JPEG, GIF, WebP, AVIF or BMP attachment supported by your browser. Choose a scene to override it. Previews use local files only.
 - **Drafts** recover new Quick Save entries on reload in the same tab when session storage is available. Only file names and sizes are kept. Reselect files or choose **Remove missing files** before saving. **Clear draft**, confirmed discard and successful save remove the draft. Edits and backups exclude drafts.
 - **Inbox** shows active captures. Star a favorite, add comma-separated categories or archive a finished item. Choose **All** on mobile or **Search all** on desktop to include archived captures.
+- **Select** lets you check individual results with Space or choose **Select visible** for the current list. Archive or restore eligible captures, or add or remove one category. Each action saves as a single batch. Filtering drops hidden selections. Cancel or Escape exits selection.
 - **Search** matches titles, links, text, notes and categories. Select a result to read or edit it. Opening an external link requires a connection. The inbox saves the address only.
 - **Back and Forward** work offline. Returning from a capture restores the list, search, filters, order and position. Up to 50 navigation entries, including searches and row IDs, can be kept in tab storage for reloads. The address stays unchanged.
 

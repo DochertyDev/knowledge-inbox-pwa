@@ -122,6 +122,42 @@ export function toggle(previous,field) {
   return replace(previous,{...previous,[field]:!previous[field],revision:crypto.randomUUID()})
 }
 
+// One transaction for the whole selection. Even a late conflict rolls back
+// earlier writes. Keep blobs and metadata intact and skip unchanged records.
+export function organize(selection,action,name) {
+  check(['archive','restore','add','remove'].includes(action))
+  const changed = new Map()
+  for (const row of selection) {
+    let patch
+    if (action==='archive' || action==='restore') {
+      const archived = action==='archive'
+      if (!!row.archived===archived) continue
+      patch = {archived}
+    } else {
+      check(name && name===name.trim() && name.length<=100)
+      const categories = row.categories || []
+      if (categories.includes(name)===(action==='add')) continue
+      if (action==='add' && categories.length>=20)
+        throw Error('A capture already has 20 categories.')
+      patch = {categories:action==='add' ? [...categories,name] : categories.filter(n=>n!==name)}
+    }
+    changed.set(row.id,{...row,...patch,revision:crypto.randomUUID()})
+  }
+  return transaction('readwrite',(store,done,abort)=>{
+    for (const row of selection) {
+      const read = store.get(row.id)
+      read.onsuccess = ()=>{
+        if (!read.result || row.revision!==read.result.revision)
+          return abort(Error('Capture changed elsewhere. Reload to see the latest copy.'))
+        if (!changed.has(row.id)) return
+        try { store.put(changed.get(row.id)) }
+        catch (error) { abort(error) }
+      }
+    }
+    done(changed)
+  })
+}
+
 export const remove = previous => replace(previous,null)
 
 export async function backup(full) {

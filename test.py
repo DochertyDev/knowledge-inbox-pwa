@@ -104,6 +104,132 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Selection is scoped to visible results and never persisted in history.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          const titles=['Wildflower calendar','Salt marshes','The lighthouse trail','Low tide at North Bay','A field guide to shorebirds']
+          for (const [i,title] of titles.entries()) {
+            await new Promise(resolve=>setTimeout(resolve,10))
+            await db.save({title,original:i?'Coastal walks':'Meadow',categories:['Nature',i?'Coast':'Garden'],
+              note:i===4?'Look for sandpipers at the water’s edge.':'',scene:i,archived:i===2,starred:true},
+              i===4?[new File(['shore'],'walk.txt',{type:'text/plain'})]:[])
+          }
+        }""")
+        offline()
+        p.click(('.dock' if mobile else '#views')+' [data-view=starred]')
+        p.fill('#search','Coast')
+        boxes=p.locator('#list input')
+        for layout in ['compact','gallery','reading']:
+            p.click('#settings')
+            p.select_option('#layout',layout)
+            p.click('#appearance .primary')
+            p.press('#select-results','Enter')
+            expect(p.locator('#select-visible')).to_be_focused()
+            expect(boxes).to_have_count(4)
+            expect(p.locator('.result .type-icon').first).to_be_visible()
+            boxes.first.press('Space')
+            expect(boxes.first).to_be_checked()
+            expect(p.locator('#batch-restore')).to_be_disabled()
+            p.locator('.result').nth(2).click()
+            expect(p.locator('#selected-count')).to_have_text('2 selected')
+            expect(p.locator('#batch-archive')).to_have_text('Archive (1)')
+            expect(p.locator('#batch-restore')).to_have_text('Restore (1)')
+            if layout==('gallery' if mobile else 'reading'):
+                if not mobile:
+                    p.click('#categorize')
+                    p.fill('#batch-category','Field trip')
+                shot(('mobile' if mobile else 'desktop')+'-selection')
+            p.press('#cancel-batch','Enter')
+            expect(p.locator('#select-results')).to_be_focused()
+        p.click('#select-results')
+        p.click('#select-visible')
+        expect(p.locator('#selected-count')).to_have_text('4 selected')
+        p.fill('#search','shorebirds')
+        p.fill('#search','Coast')
+        expect(p.locator('#selected-count')).to_have_text('1 selected')
+        p.click('#categorize')
+        p.fill('#batch-category','Field trip')
+        p.click('#batch-add')
+        expect(p.locator('#batch')).to_be_hidden()
+        def records():
+            return p.evaluate("""async()=>{
+              const db=await import('./store.js')
+              return (await db.list()).map(r=>[r.categories,r.archived,r.revision])
+            }""")
+        saved=records()
+        assert saved[0][0]==['Nature','Coast','Field trip']
+        assert all('Field trip' not in row[0] for row in saved[1:])
+        for action in ['archive','restore','remove']:
+            p.click('#select-results')
+            p.click('#select-visible')
+            if action=='remove':
+                p.click('#categorize')
+                p.fill('#batch-category','Coast')
+            p.click('#batch-'+action)
+            expect(p.locator('#batch')).to_be_hidden()
+            after=records()
+            assert after[-1]==saved[-1]
+            assert all(row[1]==(action=='archive') for row in after[:4])
+            if action=='archive': assert after[2]==saved[2]
+        assert after[0][0]==['Nature','Field trip'] and after[1][0]==['Nature']
+        assert p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          const tar=await db.backup(true)
+          return tar.size>0 && await (await db.list())[0].blobs[0].text()==='shore'
+        }""")
+        p.fill('#search','')
+        p.click('#select-results')
+        p.click('#select-visible')
+        # A synchronous failure on a later write must also undo the first.
+        p.evaluate('''()=>{
+          const put=IDBObjectStore.prototype.put
+          let writes=0
+          IDBObjectStore.prototype.put=function(...args) {
+            if (++writes===2) {
+              IDBObjectStore.prototype.put=put
+              throw new DOMException('Full','QuotaExceededError')
+            }
+            return put.apply(this,args)
+          }
+        }''')
+        p.click('#batch-archive')
+        expect(p.locator('#batch-error')).to_contain_text('Storage full')
+        assert records()==after
+        # Simulate another tab changing the last record after selection.
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.toggle((await db.list()).at(-1),'starred')
+        }""")
+        before=records()
+        p.click('#batch-archive')
+        expect(p.locator('#batch-error')).to_contain_text('changed elsewhere')
+        assert records()==before
+        expect(p.locator('#selected-count')).to_have_text('5 selected')
+        p.keyboard.press('Escape')
+        expect(p.locator('#batch')).to_be_hidden()
+        p.click('#select-results')
+        p.click('#select-visible')
+        p.go_back()
+        expect(p.locator('#batch')).to_be_hidden()
+        p.go_forward()
+        expect(p.locator('#batch')).to_be_hidden()
+        p.click('.dock [data-view=quick]' if mobile else '#compose')
+        p.fill('#original','Unsaved walk')
+        p.click('#select-results')
+        boxes.first.check()
+        p.click('#batch-archive')
+        expect(p.locator('#batch')).to_be_hidden()
+        expect(p.locator('#original')).to_have_value('Unsaved walk')
+        offline()
+        expect(p.locator('#original')).to_have_value('Unsaved walk')
+        assert records()[0][1]
+        ctx.close()
+        print('Offline selection, category preservation, backup and atomic rollback OK',mobile)
+
     # Reader actions must use the visible list, including refinements made
     # while the desktop reader is open and the separate Recent list on phones.
     for mobile,action in [(False,'edit'),(True,'delete'),(True,'recent')]:

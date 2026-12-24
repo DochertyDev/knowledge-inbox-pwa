@@ -92,3 +92,31 @@
   background:var(--surface); color:var(--red); text-align:center;
   font-size:.9375rem; line-height:1.45;
 }
+
+#library #select-results, #batch button {
+  color:var(--accent); font-size:.8125rem; font-weight:600;
+  min-height:40px; padding:6px 9px; border-radius:9px;
+}
+#library #select-results {background:var(--tint); margin-left:6px; padding-inline:14px}
+#recent {align-items:center}
+#batch {
+  position:sticky; top:0; z-index:3; background:var(--surface);
+  border:1px solid var(--line); border-radius:12px; padding:4px 8px 8px;
+  font-size:.875rem; margin-block:6px;
+}
+#batch > div {display:flex; align-items:center; flex-wrap:wrap; gap:5px}
+#selected-count {margin:0 auto 0 5px}
+#batch button {background:var(--tint); flex:1; white-space:nowrap}
+#batch > div:first-child button {background:none; flex:none; padding-inline:5px}
+#batch button:disabled {color:var(--muted); background:transparent; font-weight:400}
+#batch button[aria-expanded=true] {background:var(--accent); color:var(--surface)}
+#batch-form {margin-top:8px}
+#batch-category {flex:3 1 7rem; min-width:0; border:1px solid var(--line); padding:9px; border-radius:8px; font-size:1rem}
+#batch-error:empty {display:none}
+#batch-error {color:var(--red); margin:8px; overflow-wrap:anywhere}
+#list label.result {cursor:pointer; scroll-margin-block:12rem 5rem}
+#list .row:has(input:checked) {background:var(--tint); border-radius:10px; box-shadow:inset 0 0 0 2px var(--accent)}
+#list .row:has(input:focus-visible) {outline:2px solid var(--ink); outline-offset:1px}
+#list label input {accent-color:var(--accent); width:21px; height:21px; flex:none; margin:0 4px 0 10px; scroll-margin-block:12rem 5rem}
+#list[data-layout=gallery] .row:has(input:checked) {outline:2px solid var(--accent); outline-offset:-2px}
+#list[data-layout=gallery] label input {width:24px; height:24px; box-shadow:0 0 0 3px var(--surface); border-radius:3px}

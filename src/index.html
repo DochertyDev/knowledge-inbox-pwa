@@ -125,8 +125,18 @@
 <nav id="scopes" aria-label="Search scope"><a href="#" data-scope="all">All</a><a href="#" data-scope="inbox">Inbox</a><a href="#" data-scope="starred">Starred</a><a href="#" data-scope="archive">Archive</a></nav>
 <div id="suggestions"></div>
 <div id="facets" hidden><select id="type" aria-label="Filter by type"><option value="">All types</option><option value="link">Links</option><option value="text">Text</option><option value="file">With files</option><option value="note">With note</option></select><select id="category-choice" aria-label="Filter by category"><option value="">All categories</option></select></div>
-<div class="list-control"><span id="ready-home"><small id="ready" role="status">Preparing offline access…</small></span><span id="total"></span></div></div>
-<div id="recent" hidden><span>Recent</span></div><div id="list"></div><div class="empty horizon" id="empty" hidden>
+<div class="list-control"><span id="ready-home"><small id="ready" role="status">Preparing offline access…</small></span><span id="total"></span><button id="select-results" hidden>Select</button></div></div>
+<div id="recent" hidden><span>Recent</span></div>
+<section id="batch" aria-label="Organize captures" hidden>
+  <div><strong id="selected-count" role="status"></strong><button id="select-visible">Select visible</button><button id="cancel-batch">Cancel</button></div>
+  <div><button id="batch-archive">Archive</button><button id="batch-restore">Restore</button><button id="categorize" aria-expanded="false" aria-controls="batch-form">Category</button></div>
+  <div id="batch-form" hidden>
+    <input id="batch-category" aria-label="Category name" placeholder="One category" maxlength="100" list="known" autocomplete="off">
+    <button id="batch-add">Add</button><button id="batch-remove">Remove</button>
+  </div>
+  <p id="batch-error" role="alert"></p>
+</section>
+<div id="list"></div><div class="empty horizon" id="empty" hidden>
 <div class="illustration"></div><strong></strong><p></p><button class="primary cta"></button></div></section></div>
 <section id="detail" hidden><div id="read">
 <div class="detail-meta" id="reader-toolbar">
