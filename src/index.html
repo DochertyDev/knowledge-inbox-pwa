@@ -140,9 +140,9 @@
 <p id="storage" role="status"></p>
 <h3>Export</h3><p>TAR includes files. JSON contains text and metadata only. JSON restore skips file-only captures. Saved links need internet to open.</p>
 <button class="primary" id="tar">Download TAR</button> <button class="secondary" id="json">Download JSON</button>
-<h3>Restore</h3><p>Restore TAR first. Existing IDs are skipped, so importing JSON first prevents later file recovery for those items.</p>
+<h3>Restore</h3><p>TAR can recover missing files after a JSON restore. Your edits and existing files stay intact.</p>
 <input type="file" hidden id="import"><button class="secondary" id="restore">Choose backup</button>
-<p id="report" role="status"></p></dialog>
+<p id="report" role="status"></p><div id="conflicts"></div></dialog>
 <div id="notice" role="status" hidden></div>
 <template id="ki-panorama">
 <svg class="panorama" viewBox="0 0 630 78" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">

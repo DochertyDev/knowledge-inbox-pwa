@@ -1,6 +1,7 @@
 import {pack, unpackArchive, digest} from './archive.js'
 
 const MiB = 1024 ** 2
+const maxFiles = 5, maxBytes = 10*MiB
 const name = 'knowledge-inbox:' + new URL('.', import.meta.url).pathname
 let connection
 
@@ -83,7 +84,7 @@ function normalize(row,files) {
 }
 
 export function checkFiles(files) {
-  if (files.length > 5 || files.reduce((n,f)=>n+f.size,0)>10*MiB)
+  if (files.length > maxFiles || files.reduce((n,f)=>n+f.size,0)>maxBytes)
     throw Error('Choose up to 5 files totalling at most 10 MiB.')
   for (const f of files) {
     check(typeof f.name === 'string' && f.name.length > 0 && f.name.length <= 512 && !/[\\/\x00-\x1f]/.test(f.name))
@@ -135,6 +136,42 @@ export async function backup(full) {
   return pack({version:5,captures},(id,index)=>byId.get(id)[index])
 }
 
+// Match each local file at most once, including duplicate names in a backup.
+// Only append to the current IndexedDB record, never copy backup fields over it.
+function recover(local, row, stats) {
+  const unmatched = local.files.slice()
+  const localNames = new Set(local.files.map(f=>f.name))
+  const before = local.files.length
+  const conflicts = stats.conflicts.length
+  let size = local.files.reduce((sum,file)=>sum+file.size,0)
+  for (const [i,file] of row.files.entries()) {
+    const match = unmatched.findIndex(f=>f.name===file.name && f.sha256===file.sha256)
+    if (match !== -1) {
+      unmatched.splice(match,1)
+      continue
+    }
+    const blob = row.blobs[i]
+    let reason
+    if (local.created !== row.created) reason = 'Different capture date'
+    else if (localNames.has(file.name)) reason = 'Filename already in use'
+    else if (local.files.length >= maxFiles || size+file.size > maxBytes) reason = 'Attachment limit reached'
+    if (reason) {
+      stats.conflicts.push({local,name:file.name,blob,reason})
+      continue
+    }
+    local.files.push(file)
+    local.blobs.push(blob)
+    size += file.size
+    stats.recovered++
+  }
+  if (local.files.length !== before) {
+    local.revision = crypto.randomUUID()
+    return true
+  }
+  if (stats.conflicts.length === conflicts) stats.skipped++
+  return false
+}
+
 export async function restore(file) {
   check(file.size <= 64*MiB)
   const full = !/\.json$/i.test(file.name)
@@ -153,17 +190,34 @@ export async function restore(file) {
     return {...row,revision:crypto.randomUUID(),files:full ? files : [],blobs:parts?.get(raw) ?? []}
   })
   return transaction('readwrite',(store,done,abort)=>{
-    const stats = {added:0,skipped:0}
+    const stats = {added:0,skipped:0,recovered:0,conflicts:[]}
     const keys = store.getAllKeys()
     keys.onsuccess = () => {
       try {
-        const seen = new Set(keys.result)
+        const existing = new Set(keys.result)
+        const seen = new Set()
         for (const row of rows) {
           // JSON has metadata only. Leave file-only IDs available for TAR recovery.
-          if (!hasContent(row.original,row.files) || seen.has(row.id)) { stats.skipped++; continue }
-          store.add(row)
+          if (!hasContent(row.original,row.files)) { stats.skipped++; continue }
+          if (seen.has(row.id)) {
+            // Legacy JSON can repeat IDs. Ambiguous full archives must roll back.
+            check(!full)
+            stats.skipped++
+            continue
+          }
           seen.add(row.id)
-          stats.added++
+          if (!existing.has(row.id)) {
+            store.add(row)
+            stats.added++
+          } else if (!row.files.length) stats.skipped++
+          else {
+            const read = store.get(row.id)
+            read.onsuccess = () => {
+              try {
+                if (recover(read.result,row,stats)) store.put(read.result)
+              } catch (error) { abort(error) }
+            }
+          }
         }
         done(stats)
       } catch (error) { abort(error) }
