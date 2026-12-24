@@ -104,6 +104,61 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Reader actions must use the visible list, including refinements made
+    # while the desktop reader is open and the separate Recent list on phones.
+    for mobile,action in [(False,'edit'),(True,'delete'),(True,'recent')]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        captures=[dict(id=f'field-{i}',title=f'Title {i}',original='Field notes',
+                       starred=True,categories=['Coast'],created=1750000000000+i)
+                  for i in range(1,6)]
+        p.click('#more')
+        p.click('#backups')
+        restore(json.dumps(dict(version=4,captures=captures)).encode(),'json','5 restored')
+        p.click('#close')
+        p.click(('.dock' if mobile else '#views')+' [data-view=starred]')
+        if action=='recent':
+            p.tap('.dock [data-view=quick]')
+            p.locator('.result').first.tap()
+            p.tap('#move')
+            expect(p.locator('#recent')).to_be_visible()
+            expect(p.locator('.result').first).to_be_focused()
+            expect(p.locator('.result').first).to_contain_text('Title 4')
+        else:
+            p.fill('#search','Title')
+            if mobile:
+                p.click('#expand-filters')
+                p.select_option('#category-choice','Coast')
+                p.select_option('#sort-picker','oldest')
+            p.locator('.result').filter(has_text='Title 4').click()
+            if action=='edit':
+                p.fill('#search','Title 4')
+                p.select_option('#sort-picker','oldest')
+                p.go_back()
+                expect(p.locator('.result').first).to_be_focused()
+                expect(p.locator('#search')).to_have_value('Title 4')
+                expect(p.locator('#sort-picker')).to_have_value('oldest')
+                p.go_forward()
+                p.click('#edit')
+                p.fill('#note','Check nesting sites')
+                p.click('#save')
+                expect(p.locator('#edit-actions')).to_be_hidden()
+                expect(p.locator('#search')).to_have_value('Title 4')
+                expect(p.locator('.result')).to_have_count(1)
+                expect(p.locator('#annotation')).to_have_text('Check nesting sites')
+            else:
+                p.tap('#delete')
+                expect(p.locator('#search')).to_be_visible()
+                expect(p.locator('#search')).to_have_value('Title')
+                expect(p.locator('#category-choice')).to_have_value('Coast')
+                expect(p.locator('.result')).to_have_count(4)
+            expect(p.locator('#sort-picker')).to_have_value('oldest')
+            expect(p.locator('#page-title')).to_have_text('Starred')
+            expect(p.locator('.result').first).to_be_focused()
+        print('Offline reader action OK',action)
+        ctx.close()
+
     for base,mobile in product([url.removesuffix('knowledge-inbox-pwa/'),url],[False,True]):
         ctx=profile(mobile,base)
         p=page(ctx,base)

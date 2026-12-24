@@ -289,7 +289,7 @@ function categories() {
   $('suggestions').replaceChildren()
   $('category-choice').replaceChildren(new Option('All categories',''))
   if (names.length) $('categories').append(node('div','Categories','category-heading'))
-  if (category && !names.includes(category)) category=''
+  if (category && !names.includes(category)) $('category-choice').append(new Option(category,category))
   for (const name of names) {
     $('category-choice').append(new Option(name,name))
     const button = node('button')
@@ -378,13 +378,16 @@ async function toggle(r,field) {
   try {
     const changed = await db.toggle(r,field)
     rows=rows.map(row=>row.id===r.id?changed:row)
+    if (field==='archived' || (current?.id===r.id && view==='starred' && origin?.panel!=='quick' && !changed.starred)) {
+      returnToList(listDestination(r.id))
+      if (field==='archived') notify(changed.archived?'Archived':'Moved to inbox')
+      return
+    }
     if (current?.id===r.id) {
       current=changed
-      if (field==='archived') panel='browse'
-      else detail(current)
+      detail(current)
     }
     render()
-    if (field==='archived') notify(changed.archived?'Archived':'Moved to inbox')
   } catch (err) { notify(message(err),true) }
   finally { busy=false }
 }
@@ -520,13 +523,22 @@ function snapshot(focus) {
     y:scrollY,browse:$('browse').scrollTop,detail:$('detail').scrollTop,
     index:entry.index,origin}
 }
+// Desktop keeps the list interactive beside the reader and editor. On phones
+// the hidden list has already lost its scroll position, so use its snapshot.
+function listDestination(id) {
+  if (!wide.matches) return origin || snapshot(id)
+  return {...snapshot(id),panel:'browse',edit:null,origin:null}
+}
+function returnToList(destination) {
+  restoreEntry(destination)
+  rememberEntry(destination.focus)
+}
 function rememberEntry(focus) {
   const state = snapshot(focus)
   entries.delete(entry.key)
   entries.set(entry.key,state)
   // Bound retained searches and row identifiers even in long-lived tabs.
   if (entries.size>50) entries.delete(entries.keys().next().value)
-  return state
 }
 function restoreEntry(state) {
   const find = id=>rows.find(row=>row.id===id)
@@ -574,8 +586,11 @@ window.addEventListener('popstate',({state})=>{
     return
   }
   rememberEntry(entries.get(entry.key)?.focus)
+  let target = entries.get(state.key)
+  if (wide.matches && panel==='detail' && target?.panel==='browse' && origin?.index===state.index)
+    target = listDestination(current.id)
   entry = state
-  restoreEntry(entries.get(entry.key) || {...snapshot(),panel:'browse',edit:null,origin:null})
+  restoreEntry(target || {...snapshot(),panel:'browse',edit:null,origin:null})
 })
 window.addEventListener('pagehide',()=>{
   if (!entries.size) return
@@ -601,17 +616,14 @@ function navigate(next,r,scope,replace=false) {
     return true
   }
   if (!canLeave()) return
-  const previous = rememberEntry(r?.id)
+  rememberEntry(r?.id)
+  const destination = r && listDestination(r.id)
   if (!replace) {
     for (const [key,state] of entries) if (state.index>entry.index) entries.delete(key)
     entry = {key:crypto.randomUUID(),index:entry.index+1}
     history.pushState(entry,'')
   }
-  // On desktop a second row can be opened alongside the first reader.
-  origin = r ? origin || previous : null
-  if (r && next==='detail' && wide.matches) {
-    origin = {...previous,panel:'browse',edit:null,origin:null}
-  }
+  origin = destination
   $('notice').hidden = true
   panel = next
   current = next === 'detail' ? r : null
@@ -687,7 +699,7 @@ $('capture').onkeydown = e=>{
     $('capture').requestSubmit()
   }
 }
-async function commit(operation,success) {
+async function commit(operation,success,source) {
   if (busy) return
   busy = true
   $('main').inert = $('backups').disabled = true
@@ -695,15 +707,13 @@ async function commit(operation,success) {
   try {
     const saved = await operation()
     committed = true
-    const destination = saved && editing && origin
+    const destination = source && listDestination(source.id)
     if (saved && !editing) forgetDraft()
     reset()
     rows = await db.list()
     busy = $('main').inert = false
-    if (destination) {
-      restoreEntry(destination)
-      rememberEntry(destination.focus)
-    } else navigate('browse',null,saved?.archived?'archive':'inbox',true)
+    if (destination) returnToList(destination)
+    else navigate('browse',null,saved?.archived?'archive':'inbox',true)
     notify(success)
   } catch (err) {
     if (committed) notify(success+'. Reload to refresh.',true)
@@ -723,11 +733,11 @@ $('capture').onsubmit = e=>{
     return
   }
   const fields={original,title:$('title').value.trim(),note:$('note').value,categories,starred,scene}
-  commit(()=>db.save(fields,files,editing),'Saved on this device')
+  commit(()=>db.save(fields,files,editing),'Saved on this device',editing)
 }
 $('delete').onclick = ()=>{
   const selected = current
-  if (confirm('Delete “'+label(selected).slice(0,100)+'” and its files?')) commit(()=>db.remove(selected),'Deleted')
+  if (confirm('Delete “'+label(selected).slice(0,100)+'” and its files?')) commit(()=>db.remove(selected),'Deleted',selected)
 }
 $('backups').onclick = async e=>{
   e.preventDefault()
