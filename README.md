@@ -3,16 +3,16 @@
 Save links, notes and files on your device. Search and organize them offline, without an account.
 
 <p align="center">
-  <a href="https://dochertydev.github.io/knowledge-inbox-pwa/"><img src="docs/inbox.svg" alt="Knowledge Inbox — planned site" width="96" height="96" /></a>
+  <a href="https://dochertydev.github.io/knowledge-inbox-pwa/"><img src="docs/inbox.svg" alt="Open Knowledge Inbox" width="96" height="96" /></a>
 </p>
 
-**Private preview · launch pending.** The logo points to the planned GitHub Pages address. The site will be available only after publication.
+[Open Knowledge Inbox](https://dochertydev.github.io/knowledge-inbox-pwa/)
 
 ![Desktop inbox with five sample captures and a field trip note open in the reader](docs/review/desktop-inbox.png)
 
 [See the mobile inbox and other layouts](docs/review/README.md)
 
-## Install after publication
+## Install
 
 1. While online, open the site from the logo above in Chrome.
 2. Wait for **Ready offline**, then choose **Install app** or **Add to Home screen** in Chrome’s menu.
@@ -35,7 +35,7 @@ Your library stays in this browser profile. It does not sync automatically. Clea
 
 **Restore TAR first.** JSON includes text and metadata but omits file contents. Restore skips existing IDs, so importing JSON first prevents a later TAR from adding those files to the same records. Use an empty profile for a fresh recovery.
 
-Anyone sharing the browser profile may see your captures. Other apps on the same web origin can also access browser storage. Use sample data during the preview. You can request persistent storage under **Backups**, but you still need a backup.
+Anyone sharing the browser profile may see your captures. Other apps on the same web origin can also access browser storage. Use sample data when trying the app. You can request persistent storage under **Backups**, but you still need a backup.
 
 <details>
 <summary>Storage limits and compatibility</summary>
