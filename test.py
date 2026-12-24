@@ -36,10 +36,12 @@ server=ThreadingHTTPServer(('127.0.0.1',0),Static)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{server.server_port}/knowledge-inbox-pwa/'
 errors=[]
+def accept_dialog(dialog): dialog.accept()
+
 def page(ctx,base=url):
     p=ctx.new_page()
     p.set_default_timeout(5000)
-    p.on('dialog',lambda d:d.accept())
+    p.on('dialog',accept_dialog)
     p.on('pageerror',lambda e:errors.append(str(e)))
     p.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
     p.on('requestfailed',lambda r:errors.append((r.url,r.failure)))
@@ -102,6 +104,89 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    for base,mobile in product([url.removesuffix('knowledge-inbox-pwa/'),url],[False,True]):
+        ctx=profile(mobile,base)
+        p=page(ctx,base)
+        offline()
+        captures=[dict(id=f'transect-{i}',title=f'Transect {i}',original='Kittiwake observations',
+                       starred=True,categories=['Seabirds'],created=1750000000000+i*86400000)
+                  for i in range(1,15)]
+        p.click('#more')
+        p.click('#backups')
+        restore(json.dumps(dict(version=4,captures=captures)).encode(),'json','14 restored')
+        p.click('#close')
+        if mobile:
+            p.tap('.dock [data-view=quick]')
+            recent=p.locator('.result').last
+            recent.tap()
+            expect(p.locator('#back')).to_have_text('Recent')
+            p.tap('#back')
+            expect(recent).to_be_focused()
+        p.click(('.dock' if mobile else '#views')+' [data-view=starred]')
+        p.fill('#search','Kittiwake')
+        p.click('#expand-filters')
+        p.select_option('#category-choice','Seabirds')
+        p.select_option('#type','text')
+        p.select_option('#sort-picker','oldest')
+        target=p.locator('.result').nth(11)
+        target.evaluate("el=>el.scrollIntoView({block:'center'})")
+        position="scrollY + document.querySelector('#browse').scrollTop"
+        top=p.evaluate(position)
+        assert top>0
+        def check_history():
+            state=p.evaluate('history.state')
+            assert p.url==base and set(state)=={'key','index'}
+            assert len(state['key'])==36 and type(state['index'])==int
+            assert not any(term in str(state) for term in ('transect','Kittiwake','Seabirds'))
+        if mobile: target.tap()
+        else: target.press('Enter')
+        expect(p.locator('#item-title')).to_have_text('Transect 12')
+        check_history()
+        if mobile:
+            expect(p.locator('#back')).to_have_text('Starred')
+            shot('mobile-history')
+        def check_return():
+            expect(target).to_be_focused()
+            expect(p.locator('#search')).to_have_value('Kittiwake')
+            expect(p.locator('#category-choice')).to_have_value('Seabirds')
+            expect(p.locator('#type')).to_have_value('text')
+            expect(p.locator('#sort-picker')).to_have_value('oldest')
+            expect(p.locator('[data-view=starred][aria-current=page]').first).to_be_attached()
+            assert abs(p.evaluate(position)-top)<=1
+        p.go_back()
+        check_return()
+        if not mobile: shot('desktop-history')
+        p.go_forward()
+        expect(p.locator('#item-title')).to_have_text('Transect 12')
+        p.click('#edit')
+        p.fill('#note','Keep this unsaved edit')
+        p.remove_listener('dialog',accept_dialog)
+        prompts=[]
+        def decline(dialog):
+            prompts.append(dialog.message)
+            dialog.dismiss()
+        p.on('dialog',decline)
+        check_history()
+        editor=p.evaluate('history.state')
+        p.go_back()
+        p.wait_for_function('key=>history.state.key===key',arg=editor['key'])
+        assert prompts==['Discard unsaved changes?']
+        expect(p.locator('#note')).to_have_value('Keep this unsaved edit')
+        p.remove_listener('dialog',decline)
+        p.on('dialog',accept_dialog)
+        p.go_back()
+        expect(p.locator('#detail')).to_be_visible()
+        p.go_forward()
+        expect(p.locator('#note')).to_have_value('')
+        p.fill('#note','Review on Friday')
+        p.click('#save')
+        check_return()
+        offline()
+        check_return()
+        check_history()
+        print('Offline browsing history OK',base,mobile)
+        ctx.close()
+
     for base,mobile in product([url.removesuffix('knowledge-inbox-pwa/'),url],[False,True]):
         ctx=profile(mobile,base)
         ctx.add_init_script("""{
@@ -381,6 +466,11 @@ with sync_playwright() as playwright:
         p.set_input_files('#attachments',attachment)
         p.fill('#title','Shoreline survey')
         save.click()
+        # The explicit title replaces the filename as the searchable display title.
+        expect(p.locator('#search')).to_have_value(name)
+        expect(p.locator('#search')).to_be_focused()
+        expect(p.locator('.result')).to_have_count(0)
+        p.fill('#search','')
         expect(p.locator('.result')).to_contain_text('Shoreline survey')
         p.click('#more'); p.click('#backups')
         full=download('#tar')
@@ -761,7 +851,7 @@ with sync_playwright() as playwright:
     assert not errors,errors
     assert not external,external
 
-    assert all(path in allowed and (not ref or (path=='/knowledge-inbox-pwa/sw.js' and ref==url+'sw.js')) and method=='GET' for method,path,ref in requests),set((method,path,ref) for method,path,ref in requests if ref or path not in allowed)
+    assert all(path in allowed and (not ref or (path in ('/sw.js','/knowledge-inbox-pwa/sw.js') and ref==url.removesuffix('knowledge-inbox-pwa/')+path[1:])) and method=='GET' for method,path,ref in requests),set((method,path,ref) for method,path,ref in requests if ref or path not in allowed)
     print('Static GETs only, at most worker self-referrer. File SHA256',hashlib.sha256(payload).hexdigest())
     b.close()
 server.shutdown()

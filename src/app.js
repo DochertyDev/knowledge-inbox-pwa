@@ -255,6 +255,9 @@ function layout() {
     if (target===selected) a.setAttribute('aria-current','page')
     else a.removeAttribute('aria-current')
   }
+  const names = {inbox:'Inbox',starred:'Starred',archive:'Archive',all:'Search'}
+  $('back').lastChild.textContent = origin?.panel==='quick' ? 'Recent' : names[origin?.view || view]
+  $('page-title').textContent = names[view]
   const toolbar = $('reader-toolbar')
   if (wide.matches) toolbar.prepend($('item-info'))
   else toolbar.after($('item-info'))
@@ -318,6 +321,7 @@ function render() {
   if (panel==='browse' && !$('quick').hidden && hasChanges()) panel='quick'
   if (wide.matches && panel==='detail' && !found.some(r=>r.id===current?.id)) panel='browse'
   if (panel==='browse') {
+    origin = null
     current = wide.matches ? found.find(r=>r.id===current?.id) || found[0] : null
     if (current) detail(current)
   }
@@ -342,6 +346,7 @@ function render() {
   for (const r of found) {
     const row = node('div',null,'row')
     const result = node('a',null,'result')
+    result.rowId = r.id
     result.href = '#'
     result.onclick = e=>{e.preventDefault(); navigate('detail',r)}
     if (current?.id === r.id) result.setAttribute('aria-current','true')
@@ -499,15 +504,113 @@ function hasChanges() {
   return missing.length>0 || changedFields || changedFiles || starred!==!!editing?.starred || scene!==(editing?.scene ?? null)
       || $('category').value!==(editing?.categories || []).join(', ')
 }
-function navigate(next,r,scope) {
+// Only opaque keys and relative positions go into browser history. Keep the
+// list controls and row IDs in this tab, never the capture or editor contents.
+const navigationKey = 'inbox-navigation-v1:' + new URL('.',import.meta.url).pathname
+const entries = new Map()
+let entry = history.state || {key:crypto.randomUUID(),index:0}
+let origin
+history.scrollRestoration = 'manual'
+history.replaceState(entry,'')
+
+function snapshot(focus) {
+  return {panel,view,category,query:$('search').value,type:$('type').value,
+    sort:$('sort-picker').value,collapsed:$('facets').hidden,
+    selected:current?.id,edit:editing?.id,focus,
+    y:scrollY,browse:$('browse').scrollTop,detail:$('detail').scrollTop,
+    index:entry.index,origin}
+}
+function rememberEntry(focus) {
+  const state = snapshot(focus)
+  entries.delete(entry.key)
+  entries.set(entry.key,state)
+  // Bound retained searches and row identifiers even in long-lived tabs.
+  if (entries.size>50) entries.delete(entries.keys().next().value)
+  return state
+}
+function restoreEntry(state) {
+  const find = id=>rows.find(row=>row.id===id)
+  if ((state.edit || state.panel==='detail') && !find(state.edit || state.selected))
+    state = state.origin || {...state,panel:'browse',edit:null}
+  origin = state.origin
+  panel = state.panel
+  view = state.view
+  category = state.category
+  $('search').value = state.query
+  $('type').value = state.type
+  $('sort-picker').value = state.sort
+  $('facets').hidden = state.collapsed
+  $('expand-filters').setAttribute('aria-expanded',!state.collapsed)
+  current = find(panel==='browse' && state.focus ? state.focus : state.selected)
+  reset(find(state.edit))
+  if (panel==='detail') detail(current)
+  render()
+  $('browse').scrollTop = state.browse
+  $('detail').scrollTop = state.detail
+  window.scrollTo(0,state.y)
+  if (state.focus && panel!=='detail' && !editing) {
+    const links = $('list').querySelectorAll('.result')
+    const link = [...links].find(a=>a.rowId===state.focus)
+    const target = link || links[0] || (panel==='quick' ? $('original') : $('search'))
+    target.focus({preventScroll:true})
+    if (!link) target.scrollIntoView({block:'nearest'})
+  } else if (panel==='detail') $('edit').focus({preventScroll:true})
+  else if (editing) $('title').focus({preventScroll:true})
+}
+function canLeave() {
+  if (busy) return false
+  if (hasChanges()) {
+    if (!confirm('Discard unsaved changes?')) return false
+    if (!editing) forgetDraft()
+  }
+  return true
+}
+window.addEventListener('popstate',({state})=>{
+  // popstate fires after traversal. Undo a denied jump without adding entries,
+  // and ignore the compensating event when we arrive back at the editor.
+  if (!state || state.key===entry.key) return
+  if (!canLeave()) {
+    history.go(entry.index-state.index)
+    return
+  }
+  rememberEntry(entries.get(entry.key)?.focus)
+  entry = state
+  restoreEntry(entries.get(entry.key) || {...snapshot(),panel:'browse',edit:null,origin:null})
+})
+window.addEventListener('pagehide',()=>{
+  if (!entries.size) return
+  rememberEntry(entries.get(entry.key)?.focus)
+  try {
+    sessionStorage.setItem(navigationKey,JSON.stringify([...entries]))
+  } catch {} // Browsing still works in memory when storage is blocked.
+})
+function resumeNavigation() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(navigationKey))
+    if (!Array.isArray(saved) || !saved.some(([key])=>key===entry.key)) return
+    for (const [key,value] of saved) entries.set(key,value)
+    const state = entries.get(entry.key)
+    // A reload drops edits. A recovered Quick Save draft always takes priority.
+    if (state && !restored) restoreEntry(state.edit ? state.origin : state)
+  } catch {} // Ignore stale tab state.
+}
+function navigate(next,r,scope,replace=false) {
   if (busy) return
   if (next==='quick' && !r && !editing && !$('quick').hidden) {
     $('original').focus()
     return true
   }
-  if (hasChanges()) {
-    if (!confirm('Discard unsaved changes?')) return
-    if (!editing) forgetDraft()
+  if (!canLeave()) return
+  const previous = rememberEntry(r?.id)
+  if (!replace) {
+    for (const [key,state] of entries) if (state.index>entry.index) entries.delete(key)
+    entry = {key:crypto.randomUUID(),index:entry.index+1}
+    history.pushState(entry,'')
+  }
+  // On desktop a second row can be opened alongside the first reader.
+  origin = r ? origin || previous : null
+  if (r && next==='detail' && wide.matches) {
+    origin = {...previous,panel:'browse',edit:null,origin:null}
   }
   $('notice').hidden = true
   panel = next
@@ -519,6 +622,9 @@ function navigate(next,r,scope) {
   $(next).scrollTop = 0
   if (!wide.matches) window.scrollTo(0,0)
   if (next === 'quick' && !editing) $('original').focus()
+  if (next === 'detail') $('edit').focus({preventScroll:true})
+  if (editing) $('title').focus({preventScroll:true})
+  rememberEntry()
   return true
 }
 for (const a of document.querySelectorAll('[data-view],.brand')) a.onclick = e=>{
@@ -527,11 +633,12 @@ for (const a of document.querySelectorAll('[data-view],.brand')) a.onclick = e=>
   if (a.id==='find') $('search').focus()
 }
 $('compose').onclick = ()=>navigate('quick')
-$('back').onclick = ()=>navigate('browse')
+$('back').onclick = ()=>origin ? history.go(origin.index-entry.index) : navigate('browse')
 $('close-composer').onclick = ()=>navigate('browse')
-$('cancel-edit').onclick = ()=>navigate('detail',editing)
+$('cancel-edit').onclick = ()=>history.back()
 for (const a of document.querySelectorAll('[data-scope]')) a.onclick=e=>{
   e.preventDefault()
+  if (panel==='detail') panel='browse'
   view=a.dataset.scope
   render()
 }
@@ -544,7 +651,7 @@ document.addEventListener('keydown',e=>{
   if (busy || document.querySelector('dialog[open],:popover-open') || e.metaKey || e.ctrlKey || e.altKey) return
   if (e.key==='Escape' && (panel!=='browse' || !$('quick').hidden)) {
     e.preventDefault()
-    $(editing?'cancel-edit':'close-composer').click()
+    $(editing?'cancel-edit':panel==='detail'?'back':'close-composer').click()
   } else if (!e.target.matches('input,textarea,select')) {
     if (e.key==='/') { e.preventDefault(); $('find').click() }
     if (e.key==='n') { e.preventDefault(); $('compose').click() }
@@ -588,12 +695,15 @@ async function commit(operation,success) {
   try {
     const saved = await operation()
     committed = true
+    const destination = saved && editing && origin
     if (saved && !editing) forgetDraft()
     reset()
-    busy = false
-    navigate('browse',null,saved?.archived?'archive':'inbox')
-    busy = true
-    await refresh()
+    rows = await db.list()
+    busy = $('main').inert = false
+    if (destination) {
+      restoreEntry(destination)
+      rememberEntry(destination.focus)
+    } else navigate('browse',null,saved?.archived?'archive':'inbox',true)
     notify(success)
   } catch (err) {
     if (committed) notify(success+'. Reload to refresh.',true)
@@ -704,7 +814,6 @@ async function readiness() {
 appearance()
 reset()
 restoreDraft()
-$('page-title').textContent = 'Inbox'
 layout()
 readiness()
-refresh().catch(err=>notify('Cannot load local inbox. '+message(err),true))
+refresh().then(resumeNavigation).catch(err=>notify('Cannot load local inbox. '+message(err),true))
