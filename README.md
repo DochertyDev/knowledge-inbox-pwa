@@ -33,7 +33,9 @@ Your library stays in this browser profile. It does not sync automatically. Clea
 1. Open **⋯ → Backups → Download TAR** regularly and before moving devices. Keep the unencrypted file somewhere private, separate from the device.
 2. In the destination browser, open **⋯ → Backups → Choose backup** and select the TAR. Check the captures and open a few attachments before clearing the old library.
 
-**Restore TAR first.** JSON includes text and metadata but omits file contents. Restore skips existing IDs, so importing JSON first prevents a later TAR from adding those files to the same records. Use an empty profile for a fresh recovery.
+JSON includes text and metadata but omits file contents. If you restored JSON first, choose the matching TAR to recover missing files. Restore keeps current edits and attachments. It counts new captures as restored, unchanged captures without conflicts as skipped, and files added to existing captures as recovered.
+
+If a filename is already in use with different contents, the capture dates differ, or a file would exceed the attachment limits, choose **Keep local** or **Download backup copy** to save the file separately. Neither option replaces a local file. Importing the same TAR again leaves recovered files in place and reports any remaining conflicts.
 
 Anyone sharing the browser profile may see your captures. Other apps on the same web origin can also access browser storage. Use sample data when trying the app. You can request persistent storage under **Backups**, but you still need a backup.
 

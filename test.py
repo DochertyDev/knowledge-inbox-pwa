@@ -118,6 +118,37 @@ with sync_playwright() as playwright:
         offline()
         assert p.goto(base+'index.html').from_service_worker
         expect(p.locator('#ready')).to_have_text('Ready offline')
+        # Round-trip a matching capture with a local edit and a name collision.
+        p.evaluate("""async () => {
+          const db = await import('./store.js')
+          const file = (text,name) => new File([text],name,{type:'text/plain'})
+          const row = await db.save({original:'Field journal'},[
+            file('old','map.txt'),file('sea','shore.txt'),file('sand','beach.txt')])
+          const tar = new File([await db.backup(true)],'notes.tar')
+          const json = new File([await db.backup(false)],'notes.json')
+          await db.remove(row)
+          await db.restore(json)
+          const [seed] = await db.list()
+          const edited = await db.save({title:'Local journal',note:'Keep this edit',starred:true},
+            [file('new','map.txt'),file('sand','beach.txt'),file('here','local.txt')],seed)
+          const bytes = new Uint8Array(await tar.arrayBuffer())
+          bytes[bytes.length-1] = 1
+          try {await db.restore(new File([bytes],'broken.tar')); throw Error('Accepted bad TAR')}
+          catch(e) {if (!e.message.includes('damaged')) throw e}
+          if ((await db.list())[0].revision !== edited.revision) throw Error('Modified on failure')
+          const result = await db.restore(tar)
+          const [updated] = await db.list()
+          if (result.recovered!==1 || result.conflicts.length!==1 ||
+              await result.conflicts[0].blob.text()!=='old' ||
+              updated.title!=='Local journal' || updated.note!=='Keep this edit' || !updated.starred ||
+              (await Promise.all(updated.blobs.map(b=>b.text()))).join()!=='new,sand,here,sea')
+            throw Error('Unsafe recovery')
+          try {await db.remove(edited); throw Error('Allowed stale delete')}
+          catch(e) {if(!e.message.includes('elsewhere')) throw e}
+          const repeat = await db.restore(tar)
+          if (repeat.recovered || repeat.conflicts.length!==1 ||
+              (await db.list())[0].revision!==updated.revision) throw Error('Repeat changed capture')
+        }""")
         ctx.close()
     print('Root and project canonical redirect, offline directory and index aliases OK')
     for mobile in [False,True]:
@@ -310,7 +341,48 @@ with sync_playwright() as playwright:
             assert download('#files button')==b'High tide at six.'
             p.click('#more'); p.click('#backups')
             assert json.loads(download('#json'))==json.loads(metadata)
-        else: expect(p.locator('#files button')).to_have_count(0)
+        else:
+            expect(p.locator('#files button')).to_have_count(0)
+            p.click('#more'); p.click('#backups')
+            p.evaluate("""() => {
+              const put = IDBObjectStore.prototype.put
+              let writes = 0
+              IDBObjectStore.prototype.put = function(...args) {
+                if (++writes===2) {
+                  IDBObjectStore.prototype.put = put
+                  throw new DOMException('Full','QuotaExceededError')
+                }
+                return put.apply(this,args)
+              }
+            }""")
+            restore(tar,'tar','Storage full')
+            assert p.evaluate("import('./store.js').then(async db=>(await db.list()).every(r=>!r.files.length))")
+            restore(tar,'tar','3 skipped · 2 files recovered · 0 conflicts')
+            expect(p.locator('#files button')).to_have_count(1)
+            shot('desktop-recovery')
+            p.set_viewport_size({'width':390,'height':844})
+            shot('mobile-recovery')
+            restore(tar,'tar','5 skipped · 0 files recovered')
+            p.click('#close')
+            p.reload()
+            p.set_viewport_size({'width':1366,'height':850})
+            p.locator('.result').first.click()
+            assert download('#files button')==payload
+            p.click('#more'); p.click('#backups')
+            assert json.loads(download('#json'))==json.loads(metadata)
+            p.evaluate("""async () => {
+              const db = await import('./store.js')
+              const [row] = await db.list()
+              await db.save({title:'Edited journal'},[new File(['local'],row.files[0].name)],row)
+            }""")
+            restore(tar,'tar','4 skipped · 0 files recovered · 1 conflict')
+            shot('desktop-conflict')
+            assert download('#conflicts button:last-child')==payload
+            p.click('#conflicts button:first-of-type')
+            expect(p.locator('#conflicts')).to_be_empty()
+            p.click('#close')
+            expect(p.locator('#item-title')).to_have_text('Edited journal')
+            assert download('#files button')==b'local'
         ctx.close()
         print(ext,'restore, corruption and repeat OK')
     # Upgrade a synthetic v1 database before the entry point opens.
