@@ -60,8 +60,32 @@ function artwork(index) {
   svg.classList.add('scene')
   return svg
 }
-function cover(r) {
-  return artwork(r.scene ?? [...r.id].reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%scenes.length)
+// Each render owns its fallback node. A late decode can only replace that node.
+async function preview(fallback, files, blobs) {
+  for (const [i,file] of files.entries()) {
+    if (!fallback.isConnected) return
+    const blob = blobs[i]
+    if (!(blob instanceof Blob) || !/^image\/(png|jpeg|gif|webp|avif|bmp)$/i.test(file.type)) continue
+    // TAR parts have no MIME type. Retype a view without changing download bytes.
+    const url = URL.createObjectURL(blob.slice(0,blob.size,file.type))
+    try {
+      const image = new Image()
+      image.alt = ''
+      image.src = url
+      await image.decode()
+      fallback.replaceWith(image)
+      return
+    } catch {
+      // Keep the scene while trying the next local image.
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+}
+function cover({scene,id='',files,blobs}) {
+  const fallback = artwork(scene ?? [...id].reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%scenes.length)
+  if (scene == null && files.length) queueMicrotask(()=>preview(fallback,files,blobs))
+  return fallback
 }
 const draftKey = 'inbox-draft-v1:' + new URL('.',import.meta.url).pathname
 const draftFields = ['original','title','note','category']
@@ -182,9 +206,12 @@ function updateSave() {
   $('save').disabled = missing.length>0 || !db.hasContent($('original').value,files)
 }
 function paintDraft() {
-  updateSave()
-  $('draft-icon').replaceChildren(scene===null && editing ? cover({...editing,scene:null}) : artwork(scene ?? 0))
+  $('draft-icon').replaceChildren(cover({scene,id:editing?.id,files,blobs:files}))
   $('favorite').setAttribute('aria-pressed',starred)
+  paintOriginal()
+}
+function paintOriginal() {
+  updateSave()
   const url = webLink($('original').value)
   $('preview').hidden = !url
   $('host').textContent = url?.host || ''
@@ -210,7 +237,7 @@ $('draft-icon').onclick = ()=>{
   $('art-picker').showModal()
 }
 $('favorite').onclick = ()=>{ starred = !starred; paintDraft(); rememberDraft() }
-$('original').oninput = paintDraft
+$('original').oninput = paintOriginal
 
 function layout() {
   const recent = !wide.matches && panel==='quick' && !editing
@@ -423,7 +450,7 @@ function detail(r) {
   })
 }
 function pending() {
-  updateSave()
+  paintDraft()
   $('pending-files').replaceChildren()
   files.forEach((f,i)=>{
     const remove = node('button',null,'quiet')
@@ -442,7 +469,6 @@ function reset(r) {
   for (const key of ['title','original','note']) $(key).value = r?.[key] || ''
   files = r ? r.files.map((f,i)=>new File([r.blobs[i]],f.name,{type:f.type})) : []
   editFiles=files.slice()
-  pending()
   scene=r?.scene ?? null
   starred=!!r?.starred
   $('category').value=(r?.categories || []).join(', ')
@@ -454,7 +480,7 @@ function reset(r) {
   if (r) $('edit-actions').append($('save'))
   else $('save-error').before($('save'))
   $('save').replaceChildren(r?'Save changes':'Save',icon(r?'Check':'ArrowRight'))
-  paintDraft()
+  pending()
   $('note-field').hidden = !r
   $('toggle-note').setAttribute('aria-expanded',String(!!r))
   draftStatus()

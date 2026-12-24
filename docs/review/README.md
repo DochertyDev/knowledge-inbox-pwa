@@ -20,3 +20,10 @@ Chromium screenshots use synthetic links, notes and files in isolated profiles. 
 | ![Editor](mobile-editor.png) | ![Gallery](mobile-gallery.png) |
 
 The phone views use Chromium touch emulation. Installation, soft keyboard behavior and launcher recovery on physical hardware still need review.
+
+## Local image previews
+
+| Quick Save | Saved capture |
+| --- | --- |
+| ![Desktop draft with a sunset thumbnail](desktop-image-draft.png) | ![Desktop result and reader with the same sunset](desktop-image-reader.png) |
+| ![Mobile draft with a sunset thumbnail](mobile-image-draft.png) | ![Mobile reader showing the full sunset](mobile-image-reader.png) |
