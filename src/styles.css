@@ -1883,9 +1883,6 @@ main#main {padding:20px 18px calc(100px + env(safe-area-inset-bottom));max-width
   margin-right: auto;
 }
 #shared-label { color: var(--muted); font-size: .75rem; }
-@media (width < 60rem) {
-  #close-composer { display: none; }
-}
 #capture .composer {
   border-radius: 15px;
   border: 1px solid var(--line);

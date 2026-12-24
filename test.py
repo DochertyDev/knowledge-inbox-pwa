@@ -104,6 +104,41 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        add('North Bay','Sketch of a coastal path')
+        compose='.dock [data-view=quick]' if mobile else '#compose'
+        for view in ['starred','archive']*2:
+            if mobile:
+                p.click('.dock [data-view=starred]' if view=='starred' else '[data-scope=archive]')
+                p.click(compose)
+            else:
+                p.click('#views [data-view='+view+']')
+            p.click('#close-composer')
+            expect(p.locator('#quick')).to_be_hidden()
+            expect(p.locator('#empty')).to_contain_text(
+                'No starred captures yet' if view=='starred' else 'Your archive is empty')
+            if view==('archive' if mobile else 'starred'):
+                shot(('mobile' if mobile else 'desktop')+'-quick-dismissed')
+            p.click(compose)
+            expect(p.locator('#original')).to_be_focused()
+            p.go_back()
+            expect(p.locator('#quick')).to_be_hidden()
+            p.go_forward()
+            expect(p.locator('#original')).to_be_visible()
+            p.fill('#original','Keep this draft')
+            p.remove_listener('dialog',accept_dialog)
+            p.click('#close-composer')
+            expect(p.locator('#original')).to_have_value('Keep this draft')
+            expect(p.locator('#quick')).to_be_visible()
+            p.on('dialog',accept_dialog)
+            p.click('#close-composer')
+            p.click('#empty button')
+            expect(p.locator('.result')).to_contain_text('North Bay')
+        ctx.close()
+        print('Empty collection dismissal, history and draft guard OK',mobile)
+
     # An older tab can keep a real upgrade blocked even after onblocked fires.
     ctx=profile()
     holder=ctx.new_page()

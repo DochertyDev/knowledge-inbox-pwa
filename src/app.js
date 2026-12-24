@@ -24,6 +24,7 @@ function notify(text,error=false) {
   if (!error) timer = setTimeout(()=> $('notice').hidden=true,2200)
 }
 const scenes = ['coast','alpine','forest','dunes','moon','isles']
+let quickDismissed = false
 let scene = null, starred = false, view = 'inbox', category = ''
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
 const prefs = ['theme','accent','layout','art']
@@ -245,7 +246,7 @@ function layout() {
   $('browse').hidden = !wide.matches && panel!=='browse' && !recent
   $('library-head').hidden = recent
   $('recent').hidden = !recent
-  $('quick').hidden = panel!=='quick' && !(wide.matches && panel==='browse' && !current)
+  $('quick').hidden = panel!=='quick' && !(wide.matches && panel==='browse' && !current && !quickDismissed)
   $('detail').hidden = !current || panel==='quick' || (!wide.matches && panel!=='detail')
   const statusParent = recent ? $('recent') : $('ready-home')
   if ($('ready').parentElement!==statusParent) statusParent.append($('ready'))
@@ -628,7 +629,7 @@ history.scrollRestoration = 'manual'
 history.replaceState(entry,'')
 
 function snapshot(focus) {
-  return {panel,view,category,query:$('search').value,type:$('type').value,
+  return {panel,view,quickDismissed,category,query:$('search').value,type:$('type').value,
     sort:$('sort-picker').value,collapsed:$('facets').hidden,
     selected:current?.id,edit:editing?.id,focus,
     y:scrollY,browse:$('browse').scrollTop,detail:$('detail').scrollTop,
@@ -661,6 +662,7 @@ function restoreEntry(state) {
     state = state.origin || {...state,panel:'browse',edit:null}
   origin = state.origin
   panel = state.panel
+  quickDismissed = !!state.quickDismissed
   view = state.view
   category = state.category
   $('search').value = state.query
@@ -733,7 +735,7 @@ function readNavigation() {
     if (state && !restored) pendingNavigation = state.edit ? state.origin : state
   } catch {} // Ignore stale tab state.
 }
-function navigate(next,r,scope,replace=false) {
+function navigate(next,r,scope,{replace=false,dismissQuick=false}={}) {
   if (busy) return
   if (next==='quick' && !r && !editing && !$('quick').hidden) {
     $('original').focus()
@@ -752,6 +754,7 @@ function navigate(next,r,scope,replace=false) {
   origin = destination
   $('notice').hidden = true
   panel = next
+  quickDismissed = dismissQuick
   current = next === 'detail' ? r : null
   reset(next === 'quick' ? r : null)
   if (current) detail(r)
@@ -772,7 +775,7 @@ for (const a of document.querySelectorAll('[data-view],.brand')) a.onclick = e=>
 }
 $('compose').onclick = ()=>navigate('quick')
 $('back').onclick = ()=>origin ? history.go(origin.index-entry.index) : navigate('browse')
-$('close-composer').onclick = ()=>navigate('browse')
+$('close-composer').onclick = ()=>navigate('browse',null,null,{dismissQuick:true})
 $('cancel-edit').onclick = ()=>history.back()
 for (const a of document.querySelectorAll('[data-scope]')) a.onclick=e=>{
   e.preventDefault()
@@ -842,7 +845,7 @@ async function commit(operation,success,source) {
     rows = await db.list()
     busy = $('main').inert = false
     if (destination) returnToList(destination)
-    else navigate('browse',null,saved?.archived?'archive':'inbox',true)
+    else navigate('browse',null,saved?.archived?'archive':'inbox',{replace:true})
     notify(success)
   } catch (err) {
     if (committed) notify(success+'. Reload to refresh.',true)
