@@ -63,8 +63,123 @@ function artwork(index) {
 function cover(r) {
   return artwork(r.scene ?? [...r.id].reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%scenes.length)
 }
+const draftKey = 'inbox-draft-v1:' + new URL('.',import.meta.url).pathname
+const draftFields = ['original','title','note','category']
+let missing = [], restored = false, storageError = ''
+
+function draftStatus() {
+  const dirty = !editing && hasChanges()
+  $('draft-status').hidden = !!editing || (!dirty && !storageError)
+  $('clear-draft').hidden = !dirty
+  $('omit-files').hidden = !missing.length
+  const status = []
+  if (restored) status.push('Draft restored.')
+  if (missing.length) status.push('Reselect with the paperclip: '+missing.map(f=>f.name).join(', ')+'.')
+  else if (files.length) status.push('After reload, reselect your files.')
+  if (storageError) status.push(storageError)
+  const text = status.join(' ') || 'Draft kept in this tab.'
+  if ($('draft-message').textContent!==text) $('draft-message').textContent = text
+}
+
+function draftStorageUpdated() {
+  storageError = ''
+  $('draft-warning').textContent = ''
+}
+
+function forgetDraft() {
+  restored = false
+  try {
+    sessionStorage.removeItem(draftKey)
+  } catch {
+    try {
+      sessionStorage.setItem(draftKey,'')
+    } catch {
+      // Save and discard can hide the composer and replace transient notices.
+      storageError = ''
+      $('draft-warning').textContent = 'Tab storage unavailable. An older draft may return on reload. If it does, choose Clear draft before saving again.'
+      return
+    }
+  }
+  draftStorageUpdated()
+}
+
+function rememberDraft() {
+  if (editing) return
+  if (!hasChanges()) forgetDraft()
+  else {
+    const draft = Object.fromEntries(draftFields.map(k=>[k,$(k).value]))
+    draft.starred = starred
+    draft.scene = scene
+    draft.files = files.map(({name,size})=>({name,size})).concat(missing)
+    try {
+      sessionStorage.setItem(draftKey,JSON.stringify(draft))
+      draftStorageUpdated()
+    } catch {
+      // Don't restore an earlier, incomplete version after a failed overwrite.
+      forgetDraft()
+      storageError ||= 'Tab storage unavailable. Reloading will lose this draft.'
+    }
+  }
+  draftStatus()
+}
+
+function restoreDraft() {
+  let raw
+  try {
+    raw = sessionStorage.getItem(draftKey)
+  } catch {
+    storageError = 'Tab storage unavailable. Reloading will lose unsaved changes.'
+    draftStatus()
+    return
+  }
+  if (!raw) return
+  // A newly opened tab can receive a copy of its opener's session storage.
+  if (window.opener && performance.getEntriesByType('navigation')[0]?.type==='navigate') {
+    forgetDraft()
+    draftStatus()
+    return
+  }
+  try {
+    const d = JSON.parse(raw)
+    if (!draftFields.every(k=>typeof d[k]==='string') || typeof d.starred!=='boolean' ||
+        !(d.scene===null || (Number.isInteger(d.scene) && scenes[d.scene])) ||
+        !Array.isArray(d.files)) throw Error()
+    db.checkFiles(d.files)
+    for (const k of draftFields) $(k).value = d[k]
+    starred = d.starred
+    scene = d.scene
+    missing = d.files
+    for (const k of ['category','note']) if (d[k]) {
+      $(k+'-field').hidden = false
+      $('toggle-'+k).setAttribute('aria-expanded','true')
+    }
+    panel = 'quick'
+    restored = true
+    paintDraft()
+  } catch {
+    forgetDraft()
+    storageError ||= 'Could not recover this draft. Please start again.'
+  }
+  draftStatus()
+}
+
+$('capture').oninput = e=>{
+  if (e.target.id!=='attachments') rememberDraft()
+}
+$('clear-draft').onclick = ()=>{
+  if (busy || !confirm('Clear this draft and any selected files?')) return
+  forgetDraft()
+  reset()
+  $('original').focus()
+}
+$('omit-files').onclick = ()=>{
+  missing = []
+  updateSave()
+  rememberDraft()
+}
+
 function updateSave() {
-  $('save').disabled = !db.hasContent($('original').value,files)
+  $('save').disabled = missing.length>0 || !db.hasContent($('original').value,files)
 }
 function paintDraft() {
   updateSave()
@@ -76,6 +191,7 @@ function paintDraft() {
 }
 function chooseScene(index) {
   scene = index
+  rememberDraft()
   paintDraft()
   $('art-picker').close()
 }
@@ -93,7 +209,7 @@ $('draft-icon').onclick = ()=>{
   Array.from($('art-gallery').children).forEach((b,i)=>b.setAttribute('aria-pressed',scene===i))
   $('art-picker').showModal()
 }
-$('favorite').onclick = ()=>{ starred = !starred; paintDraft() }
+$('favorite').onclick = ()=>{ starred = !starred; paintDraft(); rememberDraft() }
 $('original').oninput = paintDraft
 
 function layout() {
@@ -314,12 +430,13 @@ function pending() {
     remove.type = 'button'
     remove.setAttribute('aria-label','Remove '+f.name)
     remove.append(icon('Paperclip'),node('span',f.name,'truncate'),icon('X'))
-    remove.onclick = ()=>{files.splice(i,1); pending()}
+    remove.onclick = ()=>{files.splice(i,1); pending(); rememberDraft()}
     $('pending-files').append(remove)
   })
 }
 let editFiles = []
 function reset(r) {
+  missing = []
   editing = r
   $('capture').reset()
   for (const key of ['title','original','note']) $(key).value = r?.[key] || ''
@@ -340,6 +457,7 @@ function reset(r) {
   paintDraft()
   $('note-field').hidden = !r
   $('toggle-note').setAttribute('aria-expanded',String(!!r))
+  draftStatus()
   $('quick').querySelector('h1').textContent = r ? 'Edit capture' : 'Quick Save'
   $('save-error').textContent = ''
 }
@@ -352,7 +470,7 @@ function hasChanges() {
   const changedFields = ['title','original','note'].some(k=>$(k).value!==(editing?.[k] || ''))
   const changedFiles = editing ? files.length!==editing.files.length ||
     files.some((f,i)=>f!==editFiles[i]) : files.length>0
-  return changedFields || changedFiles || starred!==!!editing?.starred || scene!==(editing?.scene ?? null)
+  return missing.length>0 || changedFields || changedFiles || starred!==!!editing?.starred || scene!==(editing?.scene ?? null)
       || $('category').value!==(editing?.categories || []).join(', ')
 }
 function navigate(next,r,scope) {
@@ -363,6 +481,7 @@ function navigate(next,r,scope) {
   }
   if (hasChanges()) {
     if (!confirm('Discard unsaved changes?')) return
+    if (!editing) forgetDraft()
   }
   $('notice').hidden = true
   panel = next
@@ -410,8 +529,15 @@ $('attach').onclick = ()=>$('attachments').click()
 $('attachments').onchange = e=>{
   try {
     const next = files.concat([...e.target.files])
-    db.checkFiles(next)
+    const remaining = missing.slice()
+    for (const file of e.target.files) {
+      const i = remaining.findIndex(f=>f.name===file.name && f.size===file.size)
+      if (i>=0) remaining.splice(i,1)
+    }
+    db.checkFiles(next.concat(remaining))
+    missing = remaining
     files = next
+    rememberDraft()
     pending()
     $('save-error').textContent = ''
   } catch (err) { $('save-error').textContent = message(err) }
@@ -436,6 +562,7 @@ async function commit(operation,success) {
   try {
     const saved = await operation()
     committed = true
+    if (saved && !editing) forgetDraft()
     reset()
     busy = false
     navigate('browse',null,saved?.archived?'archive':'inbox')
@@ -453,7 +580,7 @@ async function commit(operation,success) {
 $('capture').onsubmit = e=>{
   e.preventDefault()
   const original = $('original').value.trim()
-  if (!db.hasContent(original,files)) return
+  if (missing.length || !db.hasContent(original,files)) return
   const categories = [...new Set($('category').value.split(',').map(s=>s.trim()).filter(Boolean))]
   if (categories.length>20 || categories.some(s=>s.length>100)) {
     $('save-error').textContent='Use up to 20 categories of at most 100 characters each.'
@@ -550,6 +677,7 @@ async function readiness() {
 }
 appearance()
 reset()
+restoreDraft()
 $('page-title').textContent = 'Inbox'
 layout()
 readiness()
