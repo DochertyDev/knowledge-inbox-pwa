@@ -101,6 +101,41 @@ def profile(mobile=False):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    for mobile in [False,True]:
+        for action in ['save','discard']:
+            ctx=profile(mobile)
+            p=page(ctx)
+            if not mobile: p.set_viewport_size({'width':1280,'height':850})
+            offline()
+            add('Coastal paths','Walk the ridge before sunset.')
+            if not p.locator('#quick').is_visible():
+                p.click('.dock [data-view=quick]' if mobile else '#compose')
+            p.fill('#original','Check the tide chart')
+            offline()
+            expect(p.locator('#original')).to_have_value('Check the tide chart')
+            p.evaluate("Object.defineProperty(window,'sessionStorage',{get(){throw new Error()}})")
+            if action=='save':
+                p.click('#save')
+                expect(p.locator('.result')).to_have_count(2)
+            else:
+                p.click('.dock [data-view=inbox]' if mobile else '#views [data-view=inbox]')
+                expect(p.locator('.result')).to_have_count(1)
+            expect(p.locator('#quick')).to_be_hidden()
+            expect(p.locator('#notice')).to_be_hidden()
+            warning=p.get_by_role('alert').filter(has_text='may return on reload')
+            expect(warning).to_be_in_viewport()
+            if mobile==(action=='save'):
+                shot(('mobile' if mobile else 'desktop')+'-draft-warning')
+            offline()
+            expect(p.locator('#original')).to_have_value('Check the tide chart')
+            expect(p.locator('.result')).to_have_count(2 if action=='save' else 1)
+            p.click('#clear-draft')
+            offline()
+            expect(p.locator('#original')).to_have_value('')
+            expect(warning).to_have_count(0)
+            ctx.close()
+            print('Draft cleanup warning and retry OK',mobile,action)
+
     # Serve the identical files at both scopes, redirecting explicit index requests.
     for base in [url.removesuffix('knowledge-inbox-pwa/'),url]:
         ctx=playwright.chromium.launch_persistent_context('',executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))

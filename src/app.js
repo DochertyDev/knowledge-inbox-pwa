@@ -81,19 +81,26 @@ function draftStatus() {
   if ($('draft-message').textContent!==text) $('draft-message').textContent = text
 }
 
+function draftStorageUpdated() {
+  storageError = ''
+  $('draft-warning').textContent = ''
+}
+
 function forgetDraft() {
   restored = false
   try {
     sessionStorage.removeItem(draftKey)
-    storageError = ''
   } catch {
     try {
       sessionStorage.setItem(draftKey,'')
-      storageError = ''
     } catch {
-      storageError = 'Tab storage unavailable. An older draft may return on reload.'
+      // Save and discard can hide the composer and replace transient notices.
+      storageError = ''
+      $('draft-warning').textContent = 'Tab storage unavailable. An older draft may return on reload. If it does, choose Clear draft before saving again.'
+      return
     }
   }
+  draftStorageUpdated()
 }
 
 function rememberDraft() {
@@ -106,7 +113,7 @@ function rememberDraft() {
     draft.files = files.map(({name,size})=>({name,size})).concat(missing)
     try {
       sessionStorage.setItem(draftKey,JSON.stringify(draft))
-      storageError = ''
+      draftStorageUpdated()
     } catch {
       // Don't restore an earlier, incomplete version after a failed overwrite.
       forgetDraft()
