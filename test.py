@@ -211,7 +211,8 @@ with sync_playwright() as playwright:
 
     # List edits do not push history entries. A blank draft must not let the
     # pre-reload snapshot replace a newer query, filter or sort during recovery.
-    for failure,control in [('open','search'),('read','search'),('read','type'),('open','sort')]:
+    for failure,control in [('open','back'),('read','forward'),('open','edit'),('read','edit'),
+                            ('open','search'),('read','search'),('read','type'),('open','sort')]:
         ctx=profile()
         p=page(ctx)
         p.evaluate("""async()=>{
@@ -220,6 +221,8 @@ with sync_playwright() as playwright:
           await new Promise(resolve=>setTimeout(resolve,10))
           await db.save({title:'South',original:'https://example.org/'},[])
         }""")
+        p.click('#find')
+        p.fill('#search','North')
         p.click('#views [data-view=inbox]')
         p.fill('#search','South')
         # One normal reload loads the fixtures and confirms saved navigation.
@@ -253,25 +256,55 @@ with sync_playwright() as playwright:
         offline()
         expect(p.locator('#retry')).to_be_visible()
         expect(p.locator('#original')).to_have_value('')
+        def traverse(direction,query):
+            direction()
+            expect(p.locator('#search')).to_have_value(query)
+        if control in ('back','forward','edit'):
+            traverse(p.go_back,'North')
+        if control=='edit':
+            p.fill('#search','Shore')
+            traverse(p.go_forward,'South')
         if control=='search': p.fill('#search','North')
         p.click('#retry')
+        if control=='forward': traverse(p.go_forward,'South')
+        if control=='edit':
+            traverse(p.go_back,'Shore')
+            traverse(p.go_forward,'South')
+            traverse(p.go_back,'Shore')
+            p.fill('#search','Shoreline')
         if control=='type':
             p.click('#expand-filters')
             p.select_option('#type','text')
         if control=='sort': p.select_option('#sort-picker','oldest')
         p.evaluate('finishRetry()')
         expect(p.locator('#list')).to_have_attribute('aria-busy','false')
-        expect(p.locator('#search')).to_have_value('North' if control=='search' else '')
+        def check_targets(query,targets):
+            scope='all' if control in ('back','forward','edit') and query!='South' else 'inbox'
+            expect(p.locator(f'#views [data-view={scope}]')).to_have_attribute('aria-current','page')
+            expect(p.locator('#search')).to_have_value(query)
+            expect(p.locator('.result strong')).to_have_text(targets)
+            p.click('#select-results')
+            p.click('#select-visible')
+            assert p.locator('#list input:checked').evaluate_all(
+                "boxes=>boxes.map(box=>box.getAttribute('aria-label'))")==['Select '+name for name in targets]
+            p.click('#cancel-batch')
         if control=='type':
             expect(p.locator('#facets')).to_be_visible()
             expect(p.locator('#type')).to_have_value('text')
         if control=='sort': expect(p.locator('#sort-picker')).to_have_value('oldest')
-        targets=['North','South'] if control=='sort' else ['North']
-        expect(p.locator('.result strong')).to_have_text(targets)
-        p.click('#select-results')
-        p.click('#select-visible')
-        assert p.locator('#list input:checked').evaluate_all(
-            "boxes=>boxes.map(box=>box.getAttribute('aria-label'))")==['Select '+name for name in targets]
+        if control=='forward':
+            check_targets('South',['South'])
+            p.go_back()
+            check_targets('North',['North'])
+        elif control in ('back','edit'):
+            query='Shoreline' if control=='edit' else 'North'
+            check_targets(query,['North'])
+            p.go_forward()
+            check_targets('South',['South'])
+            p.go_back()
+            check_targets(query,['North'])
+        else:
+            check_targets('North' if control=='search' else '',['North','South'] if control=='sort' else ['North'])
         ctx.close()
         print('Offline retry preserves list and selection',failure,control)
 

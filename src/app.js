@@ -281,9 +281,8 @@ function filtered() {
 }
 // These controls change the visible list without pushing a history entry.
 // Even clearing a control back to its default supersedes the saved snapshot.
-let listEditedBeforeLoad = false
 function listChanged() {
-  if (!loaded) listEditedBeforeLoad = true
+  pendingNavigation = null
   render()
 }
 function filterCategory(name) {
@@ -622,6 +621,7 @@ function hasChanges() {
 // list controls and row IDs in this tab, never the capture or editor contents.
 const navigationKey = 'inbox-navigation-v1:' + new URL('.',import.meta.url).pathname
 const entries = new Map()
+let pendingNavigation
 let entry = history.state || {key:crypto.randomUUID(),index:0}
 let origin
 history.scrollRestoration = 'manual'
@@ -645,6 +645,8 @@ function returnToList(destination) {
   rememberEntry(destination.focus)
 }
 function rememberEntry(focus) {
+  // The loading layout is not a replacement for an unresolved reader or list.
+  if (pendingNavigation) return
   const state = snapshot(focus)
   entries.delete(entry.key)
   entries.set(entry.key,state)
@@ -654,7 +656,8 @@ function rememberEntry(focus) {
 function restoreEntry(state) {
   clearSelection()
   const find = id=>rows.find(row=>row.id===id)
-  if ((state.edit || state.panel==='detail') && !find(state.edit || state.selected))
+  // An editor and its originating reader can both refer to a deleted row.
+  while (loaded && (state.edit || state.panel==='detail') && !find(state.edit || state.selected))
     state = state.origin || {...state,panel:'browse',edit:null}
   origin = state.origin
   panel = state.panel
@@ -665,6 +668,14 @@ function restoreEntry(state) {
   $('sort-picker').value = state.sort
   $('facets').hidden = state.collapsed
   $('expand-filters').setAttribute('aria-expanded',!state.collapsed)
+  // Traversal can precede the first read. Show the destination controls now,
+  // but wait for rows before resolving IDs, restoring scroll or moving focus.
+  if (!loaded) {
+    pendingNavigation = state
+    if (state.edit || panel==='detail') panel='browse'
+    reset()
+    return layout()
+  }
   current = find(panel==='browse' && state.focus ? state.focus : state.selected)
   reset(find(state.edit))
   if (panel==='detail') detail(current)
@@ -711,16 +722,15 @@ window.addEventListener('pagehide',()=>{
     sessionStorage.setItem(navigationKey,JSON.stringify([...entries]))
   } catch {} // Browsing still works in memory when storage is blocked.
 })
-function resumeNavigation() {
+function readNavigation() {
+  // Back, Forward and pagehide need the whole tab history even if storage fails.
   try {
-    const saved = JSON.parse(sessionStorage.getItem(navigationKey))
-    if (!Array.isArray(saved) || !saved.some(([key])=>key===entry.key)) return
+    const saved = new Map(JSON.parse(sessionStorage.getItem(navigationKey)))
+    if (!saved.has(entry.key)) return
     for (const [key,value] of saved) entries.set(key,value)
-    // Keep other Back/Forward entries, but replace the stale current one.
-    if (listEditedBeforeLoad) return rememberEntry()
     const state = entries.get(entry.key)
-    // A reload drops edits. A recovered Quick Save draft always takes priority.
-    if (state && !restored && !hasChanges()) restoreEntry(state.edit ? state.origin : state)
+    // Reload discards edits. A recovered Quick Save draft takes priority.
+    if (state && !restored) pendingNavigation = state.edit ? state.origin : state
   } catch {} // Ignore stale tab state.
 }
 function navigate(next,r,scope,replace=false) {
@@ -732,6 +742,7 @@ function navigate(next,r,scope,replace=false) {
   if (!canLeave()) return
   clearSelection()
   rememberEntry(r?.id)
+  pendingNavigation = null
   const destination = r && listDestination(r.id)
   if (!replace) {
     for (const [key,state] of entries) if (state.index>entry.index) entries.delete(key)
@@ -966,15 +977,17 @@ async function loadInbox(retry=false) {
   loaded = true
   $('backups').disabled = false
   updateSave()
-  render()
-  // Keep navigation performed while storage was unavailable.
-  if (!entries.size) resumeNavigation()
+  const destination = pendingNavigation
+  pendingNavigation = null
+  if (destination && !hasChanges()) restoreEntry(destination)
+  else render()
   if (focus && document.activeElement===document.body)
     ($('list').querySelector('.result') || ($('quick').hidden ? $('search') : $('original'))).focus()
 }
 appearance()
 reset()
 restoreDraft()
+readNavigation()
 layout()
 readiness()
 $('retry').onclick = ()=>loadInbox(true)
