@@ -8,11 +8,17 @@ export function webLink(value) {
   }
 }
 
+// A second scheme after a list separator or opening wrapper starts a new
+// address, even without whitespace. Preserve ordinary commas and path groups.
+const separator = /[,;|，；([{"'“‘«](?=https?:|(?:[a-z][a-z0-9+.-]*:)?\/\/)/i;
+
 // The URL constructor repairs extra slashes, backslashes and some invalid
 // escapes. Reject ambiguous input before turning saved text into navigation.
 export function readerLink(text) {
+  if (separator.test(text)) return null;
   const authority = /^https?:\/\/([^/?#]+)/i.exec(text)?.[1];
-  if (!authority || authority.includes('@') || authority.endsWith(':') ||
+  // Fail closed if an ambiguous token still embeds a credentialed address.
+  if (!authority || /:\/\/[^/?#]*@/.test(text) || authority.endsWith(':') ||
       /[\\\p{Cc}\p{Cf}]|%(?![\da-f]{2})/iu.test(text)) return null;
   const url = webLink(text);
   if (!url || url.username || url.password) return null;
@@ -38,7 +44,7 @@ function trimPunctuation(token) {
   while (end) {
     const last = token[end-1];
     if (last in pairs && balance[pairs[last]] < 0) balance[pairs[last]]++;
-    else if (!/[.,!?;:'"…。，！？；：’”»]/.test(last)) break;
+    else if (!/[.,!?;|:'"…。，！？；：’”»]/.test(last)) break;
     end--;
   }
   return token.slice(0,end);
@@ -46,9 +52,13 @@ function trimPunctuation(token) {
 
 export function* proseLinks(text) {
   for (const match of text.matchAll(/(?:^|[\s([{"'“‘«<])(https?:\/\/[^\s<>]+)/gi)) {
-    const raw = trimPunctuation(match[1]);
-    if (raw.includes('"')) continue;
-    const url = readerLink(raw);
-    if (url) yield {start:match.index + match[0].length - match[1].length,raw,url};
+    let start = match.index + match[0].length - match[1].length;
+    for (const part of match[1].split(separator)) {
+      const raw = trimPunctuation(part);
+      const url = raw.includes('"') ? null : readerLink(raw);
+      if (url) yield {start,raw,url};
+      // Advance over the original punctuation and the one-character separator.
+      start += part.length + 1;
+    }
   }
 }

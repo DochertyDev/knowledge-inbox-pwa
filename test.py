@@ -115,6 +115,59 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Intercept every non-local navigation, including the first request in a new tab.
+    ctx=b.new_context()
+    intercepted=[]
+    def intercept(route):
+        if route.request.url.startswith(url):
+            route.continue_()
+        else:
+            intercepted.append(route.request.url)
+            route.fulfill(status=200,content_type='text/plain',body='Local test response')
+    ctx.route('**/*',intercept)
+    p=page(ctx)
+    mobile=False
+    one='https://one.test/a'
+    two='https://two.test/b'
+    credentials='https://user:password@two.test/b'
+    adjacent=(f'See ({one}),({credentials}). '
+              f'({one}_(x(y))),({two}); [{credentials}][{one}] '
+              f'{one},{two};https://bad..test/c '
+              f'({one}),(https://bad.test:65536/path). '
+              f'({one}),(ftp://user:password@two.test/b) '
+              f'{one},https:/user:password@two.test/b '
+              f'{one}?next={credentials} '
+              f'({one})|({two}) '
+              f'“{one},3”,“{two}”.')
+    expected=[one,one+'_(x(y))',two,one,one,two,one,one,one,one,two,one+',3',two]
+    p.click('#compose')
+    p.click('#toggle-note')
+    p.fill('#note',adjacent)
+    add('Adjacent addresses',adjacent)
+    p.locator('.result').first.click()
+    expect(p.locator('#open-link')).to_be_hidden()
+    for selector in ['#item-original','#annotation']:
+        assert p.locator(selector).text_content()==adjacent
+        links=p.locator(selector+' a')
+        assert links.evaluate_all('as=>as.map(a=>a.href)')==expected
+        expect(links).to_have_text(expected)
+        assert not intercepted
+        for index in [0,2]:
+            with ctx.expect_page() as opened:
+                links.nth(index).press('Enter')
+            opened.value.wait_for_load_state()
+            assert intercepted==[expected[index]],intercepted
+            opened.value.close()
+            intercepted.clear()
+    # A whitespace-free list must not become a single standalone Open link.
+    add('Bare addresses',f'{one},{credentials};{two}')
+    p.locator('.result').first.click()
+    expect(p.locator('#open-link')).to_be_hidden()
+    expect(p.locator('#item-original a')).to_have_text([one,two])
+    assert not intercepted and not errors,(intercepted,errors)
+    ctx.close()
+    print('Adjacent addresses and intercepted keyboard navigation OK')
+
     for mobile in [False,True]:
         ctx=profile(mobile)
         p=page(ctx)
