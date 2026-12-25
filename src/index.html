@@ -79,7 +79,16 @@
                   placeholder="Add a note…"
                 ></textarea>
               </label>
-<label id="category-field" hidden><svg aria-hidden="true"><use href="#Tag"></use></svg><input id="category" list="known" aria-label="Categories" placeholder="Separate categories with commas" autocomplete="off" maxlength="2020"></label>
+<div id="category-field" hidden>
+  <div id="chosen" class="category-chips" aria-live="polite"></div>
+  <div class="category-entry">
+    <svg aria-hidden="true"><use href="#Tag"></use></svg>
+    <input id="category" aria-label="Categories" aria-describedby="category-status" placeholder="Add a category" autocomplete="off" enterkeyhint="done">
+    <button type="button" id="add-category" class="quiet">Add</button>
+  </div>
+  <div id="category-status" role="status"></div>
+  <div id="category-options" role="group" aria-label="Suggested categories"></div>
+</div>
 <datalist id="known"></datalist>
 </div><div id="pending-files" aria-live="polite"></div>
             <div class="compose-bar">
