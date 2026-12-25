@@ -73,9 +73,15 @@ export function displayTitle(row) {
   return row.title || (row.original.trim() ? '' : row.files[0].name)
 }
 
+export function matchingFiles(row,query) {
+  const q = query.trim().toLowerCase()
+  return q ? (row.files || []).filter(file=>file.name.toLowerCase().includes(q)) : []
+}
+
 export function search(rows,query) {
   const q = query.trim().toLowerCase()
-  return rows.filter(r => [displayTitle(r),r.original,r.note,...(r.categories || [])].some(v => v.toLowerCase().includes(q)))
+  return rows.filter(r => [r.title || '',r.original,r.note || '',...(r.categories || [])]
+    .some(v => v.toLowerCase().includes(q)) || matchingFiles(r,q).length)
 }
 
 function check(ok) {

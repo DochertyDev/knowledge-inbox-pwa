@@ -44,6 +44,7 @@
 .editing #capture #original {min-height:6rem}
 #empty .illustration {aspect-ratio:2.3;border-radius:50%;overflow:hidden}
 #list .snippet {flex-direction:row}
+#list .filename {font-size:.8125rem; line-height:1.4; color:var(--accent); overflow-wrap:anywhere; white-space:pre-wrap}
 #list .snippet svg {flex:none}
 #read #item-info {font-size:.75rem}
 #reader-toolbar {justify-content:space-between}
