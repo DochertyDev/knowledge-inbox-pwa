@@ -104,6 +104,118 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Undo is local to the most recent move, even across views and filters.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          for (const [i,title] of ['Rock pools','Lighthouse walks','Coastal birds'].entries()) {
+            await db.save({title,original:'North Bay',archived:i===0,starred:true,scene:i,
+              categories:['Field notes']},i===2?[new File(['shore'],'walk.txt')]:[])
+            await new Promise(resolve=>setTimeout(resolve,10))
+          }
+        }""")
+        offline()
+        nav='.dock' if mobile else '#views'
+        p.click(nav+' [data-view=inbox]')
+        p.locator('.result').first.click()
+        p.press('#move','Enter')
+        undo=p.get_by_role('button',name='Undo',exact=True)
+        expect(undo).to_be_focused()
+        expect(undo).to_have_accessible_description('1 capture archived')
+        p.keyboard.press('Tab')
+        expect(p.get_by_role('button',name='Dismiss undo')).to_be_focused()
+        p.keyboard.press('Shift+Tab')
+        expect(p.locator('#count-inbox')).to_have_text('1')
+        expect(p.locator('#count-archive')).to_have_text('2')
+        expect(p.locator('.result')).to_have_count(1)
+        if not mobile: expect(p.locator('#detail')).to_contain_text('Lighthouse walks')
+        p.keyboard.press('Enter')
+        expect(p.locator('.result').first).to_be_focused()
+        expect(p.locator('.result')).to_have_count(2)
+        expect(p.locator('#count-archive')).to_have_text('1')
+        if not mobile: expect(p.locator('#detail')).to_contain_text('Coastal birds')
+        p.click(nav+' [data-view=starred]')
+        p.fill('#search','Bay')
+        def move_all(action):
+            p.click('#select-results')
+            p.click('#select-visible')
+            p.click('#batch-'+action)
+            expect(undo).to_be_focused()
+        def states():
+            return p.evaluate("""async()=> (await (await import('./store.js')).list())
+              .map(r=>[r.archived,r.revision,r.title])""")
+        before=states()
+        move_all('archive')
+        expect(p.locator('#move-status')).to_contain_text('2 captures archived')
+        shot(('mobile' if mobile else 'desktop')+'-undo')
+        # The second put fails. Nothing should commit, and keyboard retry works.
+        moved=states()
+        p.evaluate("""()=>{
+          const put=IDBObjectStore.prototype.put
+          let writes=0
+          IDBObjectStore.prototype.put=function(...args){
+            if (++writes===2) {
+              IDBObjectStore.prototype.put=put
+              throw new DOMException('Full','QuotaExceededError')
+            }
+            return put.apply(this,args)
+          }
+        }""")
+        undo.press('Space')
+        expect(p.locator('#undo-error')).to_contain_text('Storage full')
+        expect(undo).to_be_focused()
+        assert states()==moved
+        undo.press('Enter')
+        expect(undo).to_be_hidden()
+        after=states()
+        assert after[2]==before[2] and not any(r[0] for r in after[:2])
+        assert p.evaluate("""async()=>{
+          const row=(await (await import('./store.js')).list())[0]
+          return row.starred && row.categories[0]==='Field notes' && await row.blobs[0].text()==='shore'
+        }""")
+        expect(p.locator('#search')).to_have_value('Bay')
+        move_all('archive')
+        move_all('restore')
+        undo.click()
+        expect(p.locator('#count-archive')).to_have_text('3')
+        expect(undo).to_be_hidden()
+        for deleted in [False,True]:
+            move_all('restore' if not deleted else 'archive')
+            p.evaluate("""async deleted=>{
+              const db=await import('./store.js'), r=(await db.list()).at(-1)
+              if (deleted) await db.remove(r)
+              else await db.save({title:'New title'},[],r)
+            }""",deleted)
+            latest=states()
+            undo.click()
+            expect(p.locator('#undo-error')).to_contain_text('changed')
+            expect(undo).to_be_hidden()
+            assert states()==latest
+            expect(p.locator('.result')).to_have_count(len(latest))
+            if not deleted: expect(p.locator('#list')).to_contain_text('New title')
+            p.click('#dismiss-undo')
+        p.locator('.result').first.click()
+        p.click('#move')
+        expect(undo).to_be_visible()
+        if not mobile:
+            p.click('#edit')
+            expect(undo).to_be_hidden()
+            p.click('#cancel-edit')
+            expect(undo).to_be_visible()
+        p.click('[data-view=quick]' if mobile else '#compose')
+        p.fill('#original','Keep this draft')
+        undo.click()
+        expect(undo).to_be_hidden()
+        expect(p.locator('#original')).to_have_value('Keep this draft')
+        expect(p.locator('#count-archive')).to_have_text('2')
+        offline()
+        expect(undo).to_be_hidden()
+        expect(p.locator('#count-archive')).to_have_text('2')
+        ctx.close()
+        print('Offline archive and restore Undo OK',mobile)
     # On desktop the list stays interactive beside an unsaved edit.
     ctx=profile()
     p=page(ctx)

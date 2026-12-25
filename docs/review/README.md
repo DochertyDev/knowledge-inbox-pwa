@@ -48,3 +48,10 @@ The focus ring stays on the Bay north star after Space. Pressing Space again rem
 
 ![Desktop star with keyboard focus](desktop-star-focus.png)
 ![Mobile star with keyboard focus](mobile-star-focus.png)
+
+## Undo a move
+
+Two captures were archived from a filtered Starred list. The third was already archived. Undo moves just the first two back to the inbox.
+
+![Desktop archive confirmation beside the reader](desktop-undo.png)
+![Mobile archive confirmation above the list](mobile-undo.png)
