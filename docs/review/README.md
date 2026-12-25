@@ -38,6 +38,10 @@ Chromium screenshots use synthetic links, notes and files in isolated profiles. 
 
 The phone views use Chromium touch emulation. Installation, soft keyboard behavior and launcher recovery on physical hardware still need review.
 
+## Edit on a small phone · 320 × 568
+
+![Note and category labels, attached file and Save changes after scrolling](mobile-editor-files.png)
+
 ## Local image previews
 
 | Quick Save | Saved capture |

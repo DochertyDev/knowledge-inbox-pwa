@@ -41,6 +41,12 @@
 .edit-label {display:none}
 .editing .edit-label {display:block;color:var(--muted);font-size:.8125rem;margin:12px 0 5px}
 .editing #capture .writing {padding-top:8px}
+.editing :is(#toggle-note,#toggle-category,.note-line svg,.category-entry svg) {display:none}
+.editing .note-line {display:block}
+.editing #capture :is(textarea,input,button,#save-error) {scroll-margin-top:100px}
+.editing #capture :is(button,#category,#save-error) {scroll-margin-bottom:90px}
+.editing #category-field {padding-top:0}
+.editing #capture :is(textarea,input):focus {outline:2px solid var(--accent);outline-offset:1px;box-shadow:none}
 .editing #capture #title {font:400 1.375rem/1.25 Georgia,serif}
 .editing #capture textarea {min-height:4rem}
 .editing #capture #original {min-height:6rem}
@@ -70,8 +76,8 @@
 #quick.editing #capture .composer {box-shadow:none;border:none}
 #quick.editing #capture .writing {padding-inline:3px}
 #quick.editing #capture .compose-bar {padding-inline:0}
-#quick.editing #capture #original {margin:0;padding:8px;border:1px solid var(--line);border-radius:8px}
-#quick.editing #capture #title {padding:8px;border:1px solid var(--line);border-radius:8px}
+#quick.editing #capture #original {margin:0}
+#quick.editing #capture :is(#title,#original,#note,#category) {padding:8px;border:1px solid var(--line);border-radius:8px}
 #quick.editing #capture #category-field {min-width:0}
 #quick.editing {background:var(--surface)}
 @media(width < 60rem) {
