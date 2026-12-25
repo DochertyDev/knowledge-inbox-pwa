@@ -481,6 +481,7 @@ function render() {
     $('list').append(row)
     if (selectedIds) continue
     const star = node('button',null,'icon star')
+    star.rowId = r.id
     star.setAttribute('aria-label','Star '+label(r).slice(0,64))
     star.setAttribute('aria-pressed',!!r.starred)
     star.append(icon('Star'))
@@ -495,16 +496,29 @@ async function toggle(r,field) {
   try {
     const changed = await db.toggle(r,field)
     rows=rows.map(row=>row.id===r.id?changed:row)
+    // The write can finish after Tab has moved to a different row control.
+    const active = document.activeElement
+    const focusedId = field==='starred' && active.rowId
+    const index = focusedId ? visible.findIndex(row=>row.id===focusedId) : -1
     if (field==='archived' || (current?.id===r.id && view==='starred' && origin?.panel!=='quick' && !changed.starred)) {
-      returnToList(listDestination(r.id))
+      returnToList(listDestination(focusedId ? undefined : r.id))
       if (field==='archived') notify(changed.archived?'Archived':'Moved to inbox')
-      return
+    } else {
+      if (current?.id===r.id) {
+        current=changed
+        detail(current)
+      }
+      render()
     }
-    if (current?.id===r.id) {
-      current=changed
-      detail(current)
+    if (focusedId) {
+      // Prefer the same capture, then the next or previous visible neighbour.
+      const same = visible.findIndex(row=>row.id===focusedId)
+      const slot = same>=0 ? same : Math.min(index,visible.length-1)
+      const row = $('list').children[slot]
+      const target = row ? row.querySelector(active.matches('.star') ? '.star' : '.result')
+        : $('empty').querySelector('button')
+      target.focus()
     }
-    render()
   } catch (err) { notify(message(err),true) }
   finally { busy=false }
 }
