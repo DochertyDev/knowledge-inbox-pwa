@@ -115,6 +115,81 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        if mobile: p.set_viewport_size({'width':320,'height':568})
+        add('Trail map','https://example.org/trail' if mobile else 'Take the ridge trail.')
+        p.click('.result')
+        if mobile: p.tap('#edit')
+        else: p.locator('#edit').press('Enter')
+        expect(p.locator('#title')).to_be_focused()
+        fields={'title':'Display title','original':'Source URL or body','note':'Note (optional)','category':'Categories'}
+        for key,name in fields.items():
+            label=p.locator(f'label[for="{key}"]')
+            expect(label).to_be_visible()
+            expect(label).to_have_text(name)
+            expect(p.locator('#'+key)).to_have_accessible_name(name)
+        expect(p.locator('#toggle-note')).to_be_hidden()
+        expect(p.locator('#toggle-category')).to_be_hidden()
+        for key in ['original','note','category']:
+            p.keyboard.press('Tab')
+            field=p.locator('#'+key)
+            expect(field).to_be_focused()
+            if mobile:
+                assert field.evaluate('''el=>el.getBoundingClientRect().bottom <=
+                    document.querySelector('.dock').getBoundingClientRect().top''')
+        p.fill('#title','Ridge map')
+        p.fill('#note','Bring a compass')
+        p.fill('#category','Trails')
+        p.locator('#category').press('Enter')
+        with p.expect_file_chooser() as chooser:
+            if mobile: p.tap('#attach')
+            else: p.locator('#attach').press('Enter')
+        file={'name':'map.txt','mimeType':'text/plain','buffer':payload}
+        chooser.value.set_files([file]*6)
+        expect(p.locator('#attach')).to_be_focused()
+        expect(p.locator('#save-error')).to_contain_text('up to 5')
+        p.set_input_files('#attachments',file)
+        if mobile:
+            p.locator('#attach').scroll_into_view_if_needed()
+            shot('mobile-editor-files')
+        p.fill('#category','x'*101)
+        values={key:p.input_value('#'+key) for key in fields}
+        p.click('#save')
+        expect(p.locator('#category')).to_be_focused()
+        for key,value in values.items(): expect(p.locator('#'+key)).to_have_value(value)
+        values['category']='Maps'
+        p.fill('#category',values['category'])
+        p.evaluate("""()=>{
+          const transaction=IDBDatabase.prototype.transaction
+          IDBDatabase.prototype.transaction=function(){
+            IDBDatabase.prototype.transaction=transaction
+            throw new DOMException('Full','QuotaExceededError')
+          }
+        }""")
+        if mobile: p.tap('#save')
+        else: p.locator('#note').press('Control+Enter')
+        expect(p.locator('#save-error')).to_contain_text('Storage full')
+        expect(p.locator('#save-error')).to_be_focused()
+        for key,value in values.items(): expect(p.locator('#'+key)).to_have_value(value)
+        expect(p.locator('#chosen')).to_have_text('Trails')
+        expect(p.locator('#pending-files button')).to_have_accessible_name('Remove map.txt')
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        p.click('#save')
+        expect(p.locator('.result')).to_be_focused()
+        p.click('.result')
+        assert download('#files button')==payload
+        p.click('#edit')
+        p.click('#cancel-edit')
+        expect(p.locator('#edit')).to_be_focused()
+        p.go_forward()
+        expect(p.locator('#title')).to_be_focused()
+        p.keyboard.press('Escape')
+        expect(p.locator('#edit')).to_be_focused()
+        ctx.close()
+        print('Offline edit labels, focus and retry OK',mobile)
     # Intercept every non-local navigation, including the first request in a new tab.
     ctx=b.new_context()
     intercepted=[]

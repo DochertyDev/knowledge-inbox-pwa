@@ -66,13 +66,14 @@
 <button id="draft-icon" type="button" class="art-button" aria-label="Choose capture artwork"></button>
 <div id="preview" hidden><small>Web link</small><strong id="host" class="truncate"></strong></div>
 <label for="title" class="edit-label">Display title</label><textarea id="title" rows="1" placeholder="Add a title (optional)" aria-label="Display title"></textarea>
-              <label for="original" class="edit-label">Link or text</label><textarea
+              <label for="original" class="edit-label">Source URL or body</label><textarea
                 id="original"
                 aria-label="Link or text"
                 placeholder="Paste a link or write something…"
                 rows="3"
               ></textarea>
-              <label class="note-line" id="note-field" hidden>
+              <label class="note-line" id="note-field" hidden for="note">
+                <span class="edit-label">Note (optional)</span>
                 <svg aria-hidden="true"><use href="#StickyNote"></use></svg>
                 <textarea
                   id="note"
@@ -82,6 +83,7 @@
                 ></textarea>
               </label>
 <div id="category-field" hidden>
+  <label for="category" class="edit-label">Categories</label>
   <div id="chosen" class="category-chips" aria-live="polite"></div>
   <div class="category-entry">
     <svg aria-hidden="true"><use href="#Tag"></use></svg>
@@ -108,7 +110,7 @@
             Save
             <svg aria-hidden="true"><use href="#ArrowRight"></use></svg>
           </button>
-          <div id="save-error" class="error" role="alert"></div>
+          <div id="save-error" tabindex="-1" class="error" role="alert"></div>
         </form>
       </section>
       <aside id="rail"><div class="ornament" aria-hidden="true"></div><button class="primary" id="compose"><svg aria-hidden="true"><use href="#Plus"></use></svg>Quick Save</button><nav id="views" aria-label="Workspace"><a id="find" data-view="all" href="#"><svg aria-hidden="true"><use href="#Search"></use></svg>Search all</a>

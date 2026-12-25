@@ -912,6 +912,8 @@ function reset(r) {
   $('category-field').hidden=!r
   $('toggle-category').setAttribute('aria-expanded',!!r)
   $('quick').classList.toggle('editing',!!r)
+  if (r) $('original').removeAttribute('aria-label')
+  else $('original').setAttribute('aria-label','Link or text')
   $('edit-actions').hidden=!r
   $('close-composer').hidden=!!r
   if (r) $('edit-actions').append($('save'))
@@ -1019,7 +1021,7 @@ function restoreEntry(state) {
     target.focus({preventScroll:true})
     if (!link) target.scrollIntoView({block:'nearest'})
   } else if (panel==='detail') $('edit').focus({preventScroll:true})
-  else if (editing) $('title').focus({preventScroll:true})
+  else if (editing) $('title').focus()
 }
 function canLeave() {
   if (busy || $('duplicate').open) return false
@@ -1177,7 +1179,10 @@ $('attachments').onchange = e=>{
     rememberDraft()
     pending()
     $('save-error').textContent = ''
-  } catch (err) { $('save-error').textContent = message(err) }
+  } catch (err) {
+    $('save-error').textContent = message(err)
+    if (editing) $('attach').focus()
+  }
   e.target.value = ''
 }
 $('toggle-note').onclick = ()=>{
@@ -1185,6 +1190,10 @@ $('toggle-note').onclick = ()=>{
   $('toggle-note').setAttribute('aria-expanded',String(!$('note-field').hidden))
   if (!$('note-field').hidden) $('note').focus()
 }
+// Native keyboard scrolling can leave a field behind the fixed phone dock.
+$('capture').addEventListener('focusin',({target})=>{
+  if (editing && target.matches(':focus-visible')) target.scrollIntoView({block:'nearest'})
+})
 $('capture').onkeydown = e=>{
   if (!composing(e) && e.key==='Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault()
@@ -1271,6 +1280,7 @@ async function commit(operation,success,source) {
     else $('save-error').textContent = message(err)
   } finally {
     busy = $('main').inert = $('backups').disabled = false
+    if (editing && !committed) $('save-error').focus()
   }
 }
 $('capture').onsubmit = e=>{
