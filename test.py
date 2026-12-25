@@ -2077,6 +2077,32 @@ with sync_playwright() as playwright:
         offline()
         assert p.goto(base+'index.html').from_service_worker
         expect(p.locator('#ready')).to_have_text('App cached offline')
+        metadata=json.loads(manifest['data'])
+        assert metadata['display']=='standalone'
+        assert p.evaluate("path=>new URL(path,document.baseURI).href",metadata['start_url'])==base
+        touch=p.locator('link[rel="apple-touch-icon"][sizes="180x180"]')
+        assert touch.evaluate('link=>link.href')==base+'apple-touch-icon.png'
+        icons={(icon.get('purpose','any'),icon['sizes']):icon['src'] for icon in metadata['icons']}
+        for purpose,size in [('any',192),('any',512),('maskable',512),('touch',180)]:
+            src=touch.get_attribute('href') if purpose=='touch' else icons[purpose,f'{size}x{size}']
+            p.evaluate("""async ([src,size,purpose])=>{
+              const image=new Image()
+              image.src=src
+              await image.decode()
+              if (!image.src.startsWith(new URL(".",document.baseURI).href) || image.naturalWidth!==size || image.naturalHeight!==size)
+                throw Error('Unexpected install icon '+image.src)
+              if (purpose!=='maskable') return
+              const ctx=new OffscreenCanvas(size,size).getContext('2d')
+              ctx.drawImage(image,0,0)
+              const pixels=ctx.getImageData(0,0,size,size).data
+              // Only the solid corner color may extend outside the central safe circle.
+              for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+                const i=(y*size+x)*4
+                if (pixels[i+3]!==255) throw Error('Transparent maskable icon')
+                if (Math.hypot(x+.5-size/2,y+.5-size/2)>size*.4 &&
+                    [0,1,2].some(c=>pixels[i+c]!==pixels[c])) throw Error('Artwork outside safe zone')
+              }
+            }""",[src,size,purpose])
         p.fill('#original','Scope check')
         offline()
         expect(p.locator('#original')).to_have_value('Scope check')

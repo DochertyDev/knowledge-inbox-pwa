@@ -1,6 +1,6 @@
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
-const files = 'index.html styles.css local.css app.js store.js archive.js share.js ui.js favicon.svg icon192.png icon512.png manifest.webmanifest'.split(' ')
+const files = 'index.html styles.css local.css app.js store.js archive.js share.js ui.js favicon.svg icon192.png icon512.png apple-touch-icon.png manifest.webmanifest'.split(' ')
 const worker = readFileSync('src/sw.js','utf8')
 const hash = createHash('sha256').update(worker)
 mkdirSync('dist',{recursive:true})

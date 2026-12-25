@@ -4,7 +4,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 
 const assets = [
   'index.html', 'styles.css', 'local.css', 'app.js', 'store.js', 'archive.js',
-  'share.js', 'ui.js', 'favicon.svg', 'icon192.png', 'icon512.png', 'manifest.webmanifest'
+  'share.js', 'ui.js', 'favicon.svg', 'icon192.png', 'icon512.png', 'apple-touch-icon.png', 'manifest.webmanifest'
 ]
 const files = [...assets, 'sw.js']
 assert(lstatSync('dist').isDirectory())
