@@ -89,6 +89,15 @@ def restore(data,ext,expected):
     p.set_input_files('#import',{'name':'backup.'+ext,'mimeType':'application/octet-stream','buffer':data})
     expect(p.locator('#report')).to_contain_text(expected)
 
+def restore_transects():
+    captures=[dict(id=f'transect-{i}',title=f'Transect {i}',original='Kittiwake observations',
+                   starred=True,categories=['Seabirds'],created=1750000000000+i*86400000)
+              for i in range(1,15)]
+    p.click('#more')
+    p.click('#backups')
+    restore(json.dumps(dict(version=4,captures=captures)).encode(),'json','14 restored')
+    p.click('#close')
+
 def offline():
     ctx.set_offline(True)
     response=p.reload()
@@ -106,6 +115,138 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        device='mobile' if mobile else 'desktop'
+        for trigger,name,initial,close in [
+            ('#settings','Appearance','#theme','#appearance .primary'),
+            ('#draft-icon','Capture artwork','#dismiss-art','#dismiss-art')
+        ]:
+            dialog=p.get_by_role('dialog',name=name,exact=True)
+            p.locator(trigger).press('Enter')
+            expect(dialog).to_be_visible()
+            expect(p.locator(initial)).to_be_focused()
+            p.keyboard.press('Control+k')
+            expect(p.locator(initial)).to_be_focused()
+            p.keyboard.press('Escape')
+            expect(dialog).to_be_hidden()
+            expect(p.locator(trigger)).to_be_focused()
+            activate=p.tap if mobile else p.click
+            activate(trigger)
+            expect(p.locator(initial)).to_be_focused()
+            activate(close)
+            expect(p.locator(trigger)).to_be_focused()
+
+        original=p.locator('#original')
+        original.fill('Draft')
+        for key in ['k','Enter']:
+            original.dispatch_event('keydown',{'key':key,'ctrlKey':True,'isComposing':True})
+            expect(original).to_be_focused()
+            expect(original).to_have_value('Draft')
+        original.fill('')
+        if not mobile:
+            p.click('#more')
+            p.click('#shortcuts')
+            expect(p.locator('#shortcuts-help')).to_contain_text('Ctrl+K')
+            p.keyboard.press('Escape')
+        for title in ['Bay west','Meadow','Bay north']:
+            add(title,'Field notes')
+        p.click(('.dock' if mobile else '#views')+' [data-view=inbox]')
+        search=p.locator('#search')
+        links=p.locator('#list a.result')
+        p.keyboard.press('Control+k')
+        expect(search).to_be_focused()
+        search.fill('absent')
+        search.press('Enter')
+        expect(search).to_be_focused()
+        search.fill('bay')
+        expect(links).to_have_count(2)
+        for key in ['ArrowDown','Enter','Escape']:
+            search.dispatch_event('keydown',{'key':key,'isComposing':True})
+            expect(search).to_be_focused()
+        for key,target in [('ArrowUp',links.last),('ArrowDown',search),
+                           ('ArrowDown',links.first),('ArrowUp',search),
+                           ('ArrowDown',links.first),('ArrowDown',links.last)]:
+            p.keyboard.press(key)
+            expect(target).to_be_focused()
+        shot(device+'-search-focus')
+        p.keyboard.press('Escape')
+        expect(search).to_be_focused()
+        expect(search).to_have_value('bay')
+        search.press('Enter')
+        expect(p.locator('#edit')).to_be_focused()
+        expect(p.locator('#detail')).to_contain_text('Bay north')
+        p.keyboard.press('Escape')
+        expect(links.first).to_be_focused()
+        p.keyboard.press('Tab')
+        p.keyboard.press('ArrowDown')
+        expect(p.locator('#list .star').first).to_be_focused()
+        p.keyboard.press('Meta+k')
+        expect(search).to_be_focused()
+        expect(search).to_have_value('bay')
+        search.press('ArrowUp')
+        p.keyboard.press('Enter')
+        expect(p.locator('#detail')).to_contain_text('Bay west')
+        p.keyboard.press('Escape')
+        expect(links.last).to_be_focused()
+        if mobile:
+            p.keyboard.press('Enter')
+            expect(p.locator('#edit')).to_be_focused()
+            p.keyboard.press('Control+k')
+            expect(search).to_be_focused()
+            expect(search).to_have_value('')
+        p.click('#select-results')
+        search.press('ArrowDown')
+        expect(search).to_be_focused()
+        search.press('Escape')
+        expect(p.locator('#select-results')).to_be_focused()
+        ctx.close()
+    print('Offline keyboard search and named dialogs OK')
+
+    for mobile,height in [(True,844),(True,560),(False,850)]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        if mobile: p.set_viewport_size({'width':390,'height':height})
+        offline()
+        restore_transects()
+        p.click(('.dock' if mobile else '#views')+' [data-view=starred]')
+        for layout in ['reading','compact']:
+            if layout=='compact':
+                p.click('#settings')
+                p.select_option('#layout',layout)
+                p.click('#appearance .primary')
+            p.keyboard.press('Control+k')
+            search=p.locator('#search')
+            expect(search).to_be_focused()
+            search.fill('transect')
+            links=p.locator('#list a.result')
+            expect(links).to_have_count(14)
+            for key,indices in [('ArrowDown',range(14)),('ArrowUp',range(12,-1,-1))]:
+                for i in indices:
+                    p.keyboard.press(key)
+                    link=links.nth(i)
+                    expect(link).to_be_focused()
+                    if key=='ArrowDown' and i==6:
+                        p.keyboard.press('Enter')
+                        expect(p.locator('#item-title')).to_have_text('Transect 8')
+                        p.go_back()
+                        expect(link).to_be_focused()
+                        expect(search).to_have_value('transect')
+                    top,bottom,start,end=link.evaluate("""el=>{
+                        const row=el.getBoundingClientRect()
+                        const pane=document.querySelector('#browse').getBoundingClientRect()
+                        const dock=document.querySelector('.dock').getBoundingClientRect()
+                        return [row.top,row.bottom,Math.max(0,pane.top),dock.top || pane.bottom]
+                    }""")
+                    assert top>=start+4 and bottom<=end-4, (height,layout,key,i,top,bottom,start,end)
+            p.keyboard.press('ArrowUp')
+            expect(search).to_be_focused()
+            expect(search).to_have_value('transect')
+        ctx.close()
+        print('Offline long-list keyboard visibility OK',height)
+
     # Before Retry the app cannot tell a saved label from a comma-separated list.
     for mobile in [False,True]:
         ctx=profile(mobile)
@@ -1310,13 +1451,7 @@ with sync_playwright() as playwright:
         ctx=profile(mobile,base)
         p=page(ctx,base)
         offline()
-        captures=[dict(id=f'transect-{i}',title=f'Transect {i}',original='Kittiwake observations',
-                       starred=True,categories=['Seabirds'],created=1750000000000+i*86400000)
-                  for i in range(1,15)]
-        p.click('#more')
-        p.click('#backups')
-        restore(json.dumps(dict(version=4,captures=captures)).encode(),'json','14 restored')
-        p.click('#close')
+        restore_transects()
         if mobile:
             p.tap('.dock [data-view=quick]')
             recent=p.locator('.result').last

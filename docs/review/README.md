@@ -55,6 +55,13 @@ Offline results for `attachment.txt` after reloading a capture with two files.
 ![Desktop search at 1366 × 850](desktop-filename-search.png)
 ![Mobile search at 360 × 560](mobile-filename-search.png)
 
+## Keyboard search
+
+After typing “bay” and pressing ↓ twice, focus is on the second match. Enter opens Bay west and Escape from the row returns to search.
+
+![Desktop search with focus on Bay west](desktop-search-focus.png)
+![Mobile search with focus on Bay west](mobile-search-focus.png)
+
 ## Keyboard focus after starring a capture
 
 The focus ring stays on the Bay north star after Space. Pressing Space again removes the star.

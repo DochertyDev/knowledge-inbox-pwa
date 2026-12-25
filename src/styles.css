@@ -2163,6 +2163,11 @@ main#main {padding:20px 18px calc(100px + env(safe-area-inset-bottom));max-width
 #capture :is(#original,#note), #preview #edit-source strong {font-family:system-ui}
 #editor :is(textarea,input) {color:var(--ink)}
 #browse {scroll-padding-bottom:24px}
+#list a.result {scroll-margin-block:6px}
+@media (width < 60rem) {
+  /* Keep the focus ring above the fixed dock when the page scrolls. */
+  #list a.result {scroll-margin-bottom:calc(60px + .75rem + env(safe-area-inset-bottom))}
+}
 @media (min-width:60rem) {
   #main #detail {background:var(--surface)}
   #main #quick {container-type:inline-size}

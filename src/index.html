@@ -30,15 +30,16 @@
 </div></header>
 <div id="draft-warning" role="alert"></div>
 <dialog id="shortcuts-help"><form method="dialog"><h2>Keyboard shortcuts</h2>
-<p>Press / to search or N to start a capture. Use Ctrl or ⌘ + Enter to save. Escape goes back from the reader or cancels an edit.</p>
+<p>Press Ctrl+K or ⌘+K to focus search. Press / to search all. Use ↑ and ↓ to move between search and results. Enter opens the first or focused result. Escape returns from a result to search.</p>
+<p>Press N to start a capture. Use Ctrl or ⌘ + Enter to save. Escape goes back from the reader or cancels an edit.</p>
 <button class="secondary">Done</button></form></dialog>
-<dialog id="appearance"><form method="dialog"><h2 id="appearance-title">Appearance</h2>
+<dialog id="appearance" aria-labelledby="appearance-title"><form method="dialog"><h2 id="appearance-title">Appearance</h2>
 <label>Theme <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 <label>Accent <select id="accent" aria-label="Accent"><option value="violet">Violet</option><option value="iris">Iris</option><option value="blue">Blue</option></select></label>
 <label>Inbox layout <select id="layout" aria-label="Inbox layout"><option value="reading">Reading</option><option value="compact">Compact</option><option value="gallery">Gallery</option></select></label>
 <label>Header artwork <select id="art" aria-label="Header artwork"><option value="auto">Automatic</option><option value="orbit">Orbit</option><option value="coast">Coast</option><option value="off">None</option></select></label>
 <div class="actions"><button type="button" class="secondary" id="defaults">Reset</button><button class="primary">Done</button></div></form></dialog>
-<dialog id="art-picker"><div class="heading"><h2>Capture artwork</h2><button type="button" class="icon" id="dismiss-art" aria-label="Close artwork picker" title="Close artwork picker"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
+<dialog id="art-picker" aria-labelledby="art-title"><div class="heading"><h2 id="art-title">Capture artwork</h2><button type="button" class="icon" id="dismiss-art" aria-label="Close artwork picker" title="Close artwork picker"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
 <div class="art-options"><button class="secondary" id="art-auto">Automatic</button>
 <h3>Landscapes</h3><div class="art-grid" id="art-gallery"></div></div></dialog>
 <main class="split" id="main" tabindex="-1">
