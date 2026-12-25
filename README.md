@@ -34,7 +34,9 @@ Save links, notes and files on your device. Search and organize them offline, wi
 - **Filters** combine type, category (including Uncategorized), note status and capture date with your search. Blank or whitespace-only notes count as missing. Today and the last 7 or 30 days include today and start at local midnight, even across daylight saving changes. Remove a filter individually or choose **Clear all** to reset search and filters while keeping the scope and date order.
 - **Back and Forward** work offline. Returning from a capture restores the list, search, filters, order and position. Up to 50 navigation entries, including searches and row IDs, can be kept in tab storage for reloads. The address stays unchanged.
 
-On desktop, press `N` for Quick Save, `/` for search and `Ctrl+Enter` or `⌘+Enter` to save.
+Press `Ctrl+K` or `⌘+K` to focus search, or `/` to search all captures. Use ↑ and ↓ to move between the search field and results. Press Enter in the field to open the first result or on a result to open it. Escape returns focus from a result to the search field.
+
+Press `N` for Quick Save and `Ctrl+Enter` or `⌘+Enter` to save.
 
 ## Backups and device transfer
 

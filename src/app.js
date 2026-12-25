@@ -53,7 +53,10 @@ try {
 } catch {}
 for (const k of prefs) $(k).onchange = remember
 $('defaults').onclick = ()=>{ $('appearance').querySelector('form').reset(); remember() }
-$('settings').onclick = ()=>$('appearance').showModal()
+$('settings').onclick = ()=>{
+  $('settings').focus()
+  $('appearance').showModal()
+}
 $('shortcuts').onclick = ()=>{ $('utilities').hidePopover(); $('shortcuts-help').showModal() }
 systemDark.onchange = appearance
 
@@ -177,8 +180,12 @@ function updateCategoryInput() {
   suggestCategories()
 }
 categoryInput.oninput = updateCategoryInput
+function composing(e) {
+  // Some IMEs send key code 229 at the boundaries of composition.
+  return e.isComposing || e.keyCode===229
+}
 categoryInput.onkeydown = e=>{
-  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+  if (composing(e) || e.ctrlKey || e.metaKey || e.altKey) return
   if (e.key==='Enter') {
     e.preventDefault()
     addTypedNames()
@@ -188,7 +195,7 @@ categoryInput.onkeydown = e=>{
   }
 }
 $('category-options').onkeydown = e=>{
-  if (!['Escape','ArrowUp','ArrowDown'].includes(e.key)) return
+  if (composing(e) || !['Escape','ArrowUp','ArrowDown'].includes(e.key)) return
   e.stopPropagation()
   e.preventDefault()
   if (e.key==='Escape') categoryInput.focus()
@@ -355,6 +362,7 @@ $('dismiss-art').onclick = ()=>$('art-picker').close()
 $('draft-icon').onclick = ()=>{
   $('art-auto').setAttribute('aria-pressed',scene===null)
   Array.from($('art-gallery').children).forEach((b,i)=>b.setAttribute('aria-pressed',scene===i))
+  $('draft-icon').focus()
   $('art-picker').showModal()
 }
 $('favorite').onclick = ()=>{ starred = !starred; paintDraft(); rememberDraft() }
@@ -1061,7 +1069,37 @@ $('toggle-category').onclick=()=>{
   if (!$('category-field').hidden) $('category').focus()
 }
 document.addEventListener('keydown',e=>{
-  if (busy || document.querySelector('dialog[open],:popover-open') || e.metaKey || e.ctrlKey || e.altKey) return
+  if (busy || e.defaultPrevented || composing(e) || e.altKey ||
+      document.querySelector('dialog[open],:popover-open')) return
+  const search = $('search')
+  const canSearch = !$('browse').hidden && !$('library-head').hidden
+  if (e.metaKey || e.ctrlKey) {
+    if (!e.shiftKey && e.key.toLowerCase()==='k') {
+      e.preventDefault()
+      if (canSearch) search.focus()
+      else $('find').click()
+    }
+    return
+  }
+  if (canSearch && !selectedIds && !e.shiftKey) {
+    if (e.target===search && ['ArrowDown','ArrowUp','Enter'].includes(e.key)) {
+      const links = $('list').querySelectorAll('a.result')
+      if (!links.length) return
+      e.preventDefault()
+      if (e.key==='Enter') links[0].click()
+      else links[e.key==='ArrowDown' ? 0 : links.length-1].focus()
+      return
+    }
+    if (e.target.matches('#list a.result') && ['ArrowDown','ArrowUp','Escape'].includes(e.key)) {
+      e.preventDefault()
+      const row = e.target.parentElement
+      const next = e.key==='ArrowDown' ? row.nextElementSibling :
+        e.key==='ArrowUp' ? row.previousElementSibling : null
+      const target = next?.querySelector('a.result') || search
+      target.focus()
+      return
+    }
+  }
   if (e.key==='Escape' && selectedIds) {
     e.preventDefault()
     $('cancel-batch').click()
@@ -1098,7 +1136,7 @@ $('toggle-note').onclick = ()=>{
   if (!$('note-field').hidden) $('note').focus()
 }
 $('capture').onkeydown = e=>{
-  if (e.key==='Enter' && (e.ctrlKey || e.metaKey)) {
+  if (!composing(e) && e.key==='Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault()
     $('capture').requestSubmit()
   }
