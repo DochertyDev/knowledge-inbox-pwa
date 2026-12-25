@@ -468,7 +468,13 @@ function render() {
     if (r.archived) snippet.append(node('small','Archived'))
     if (r.files.length) snippet.append(icon('Paperclip'))
     if (r.categories?.length) snippet.append(node('span',r.categories[0],'badge truncate'))
-    copy.append(node('strong',label(r)),snippet)
+    const title = label(r)
+    copy.append(node('strong',title),snippet)
+    if (!recent) {
+      for (const {name} of db.matchingFiles(r,$('search').value)) {
+        if (name !== title) copy.append(node('bdi',name,'filename'))
+      }
+    }
     if (r.note) copy.append(node('span',r.note,'quote'))
     result.append(mark,copy)
     row.append(result)

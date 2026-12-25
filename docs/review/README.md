@@ -34,3 +34,10 @@ The app has launched offline. A draft with an attachment stays in Quick Save whi
 
 ![Desktop inbox with a local storage error and an unsaved draft](desktop-load-error.png)
 ![Phone layout with Retry under Recent](mobile-load-error.png)
+
+## Attachment filename search
+
+Offline results for `attachment.txt` after reloading a capture with two files.
+
+![Desktop search at 1366 × 850](desktop-filename-search.png)
+![Mobile search at 360 × 560](mobile-filename-search.png)
