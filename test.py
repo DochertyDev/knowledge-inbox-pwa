@@ -115,6 +115,36 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Desktop keeps the same capture current across the reader and editor.
+    mobile=False
+    ctx=profile()
+    p=page(ctx)
+    for title in ['Harbour walk','Coastal paths','Cliff trail']:
+        add(title,'Look for tidal pools at low tide.')
+    links=p.locator('#list a.result')
+    selected=p.locator('#list a.result[aria-current=true]')
+    links.first.press('ArrowDown')
+    expect(links.nth(1)).to_be_focused()
+    p.keyboard.press('Enter')
+    expect(p.locator('#item-title')).to_have_text('Coastal paths')
+    expect(selected).to_contain_text('Coastal paths')
+    shot('desktop-selection-reader')
+    p.keyboard.press('Enter')
+    expect(p.locator('#title')).to_be_focused()
+    expect(selected).to_contain_text('Coastal paths')
+    shot('desktop-selection-editor')
+    p.click('#cancel-edit')
+    expect(p.locator('#edit')).to_be_focused()
+    expect(p.locator('#item-title')).to_have_text('Coastal paths')
+    expect(selected).to_contain_text('Coastal paths')
+    p.click('#edit')
+    p.fill('#title','Coastal paths updated')
+    expect(selected).to_contain_text('Coastal paths')
+    p.keyboard.press('Control+Enter')
+    expect(p.locator('#item-title')).to_have_text('Coastal paths updated')
+    expect(selected).to_contain_text('Coastal paths updated')
+    ctx.close()
+    print('Desktop reader and editor selection OK')
     # Another tab can move a saved history target beyond the last loaded row.
     for mobile in [False,True]:
         ctx=profile(mobile)

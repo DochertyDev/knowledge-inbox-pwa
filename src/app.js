@@ -741,7 +741,7 @@ function appendResults(batch) {
       result.rowId = r.id
       result.href = '#'
       result.onclick = e=>{e.preventDefault(); navigate('detail',r)}
-      if (current?.id === r.id) result.setAttribute('aria-current','true')
+      if ((editing ?? current)?.id === r.id) result.setAttribute('aria-current','true')
     }
     const url = webLink(r.original)
     const mark = node('span',null,'type-icon '+(url?'link':'text'))
