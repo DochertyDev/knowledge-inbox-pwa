@@ -2,6 +2,14 @@
 
 Chromium screenshots use synthetic links, notes and files in isolated profiles. All views here were captured offline. None of these review images are part of the app shell.
 
+## Install icons
+
+![The inbox fits inside the dashed safe circle, circular and squircle masks, and rounded Apple touch preview](install-icons.png)
+
+These simulated crops use the shipped PNGs. The 512px general icon also serves as the maskable icon. The artwork reaches 199.02px from the center, within the 204.8px safe radius. The 180px Apple touch icon is a square resize of the same image. Each platform applies its own corner shape.
+
+For a device check, install from the project directory after **App cached offline** appears. Check the launcher icon for clipping. Open it and confirm the app runs standalone. Close it, disconnect the device, then reopen from that same icon and try a sample capture.
+
 ## Desktop · 1366 × 850
 
 ![Six-line preview with a personal note](desktop-reading.png)

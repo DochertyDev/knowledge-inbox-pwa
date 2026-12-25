@@ -17,6 +17,12 @@
       "src": "./icon512.png",
       "sizes": "512x512",
       "type": "image/png"
+    },
+    {
+      "src": "./icon512.png",
+      "sizes": "512x512",
+      "purpose": "maskable",
+      "type": "image/png"
     }
   ]
 }
