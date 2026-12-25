@@ -1,4 +1,4 @@
-import {node,icon,stamp} from './ui.js'
+import {node,icon,stamp,resultTitle,passage} from './ui.js'
 import {webLink} from './share.js'
 import * as db from './store.js'
 
@@ -502,6 +502,7 @@ function render() {
   if (start.parentElement!==parent) parent.append(start)
   updateSelection()
   $('list').replaceChildren()
+  const query = recent ? '' : $('search').value.trim().toLowerCase()
   for (const r of found) {
     const row = node('div',null,'row')
     const result = node(selectedIds?'label':'a',null,'result')
@@ -532,13 +533,18 @@ function render() {
     if (r.files.length) snippet.append(icon('Paperclip'))
     if (r.categories?.length) snippet.append(node('span',r.categories[0],'badge truncate'))
     const title = label(r)
-    copy.append(node('strong',title),snippet)
-    if (!recent) {
-      for (const {name} of db.matchingFiles(r,$('search').value)) {
+    copy.append(resultTitle(title,db.displayTitle(r) ? query : ''),snippet)
+    if (query) {
+      for (const {name} of db.matchingFiles(r,query)) {
         if (name !== title) copy.append(node('bdi',name,'filename'))
       }
     }
-    if (r.note) copy.append(node('span',r.note,'quote'))
+    const note = r.note?.trim() || ''
+    const body = url ? '' : r.original.trim()
+    const excerpt = query && (passage(note,query) || passage(body,query))
+    const preview = note || (r.title ? body : '')
+    if (excerpt) copy.append(excerpt)
+    else if (preview) copy.append(passage(preview,''))
     result.append(mark,copy)
     row.append(result)
     $('list').append(row)

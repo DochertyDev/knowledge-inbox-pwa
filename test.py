@@ -411,6 +411,65 @@ with sync_playwright() as playwright:
         device='mobile' if mobile else 'desktop'
         ctx=profile(mobile)
         p=page(ctx)
+        if mobile: p.emulate_media(color_scheme='dark')
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          const items=[
+            ['Low tide','Follow the path to the eastern cove.','Look for tide pools near the headland.',0],
+            ['Shorebirds','Beyond the dunes, the tide leaves a ribbon of shells.','',5],
+            ['Field records','Survey sheets for the north beach.','',1],
+            ['Marsh trail','Cross the footbridge at sunrise.','Check the tide before setting out.',2],
+            ['Tide tables','The morning crossing is best just after dawn.','',3],
+          ]
+          await db.save({title:'<img> [a.*] [A.*]',original:'İ'+ '水'.repeat(90000)+'🦀東京 [A.*] <svg> '+ 'x'.repeat(9000),categories:['Estuary']},[])
+          await db.save({title:'Link',original:'https://example.org/Estuary'},[])
+          for (const [title,original,note,scene] of items) {
+            await new Promise(resolve=>setTimeout(resolve,10))
+            await db.save({title,original,note,scene},title==='Field records'?[new File(['data'],'tide-log.txt')]:[])
+          }
+        }""")
+        offline()
+        if mobile: p.click('.dock [data-view=inbox]')
+        def set_layout(layout):
+            p.click('#settings')
+            p.select_option('#layout',layout)
+            p.click('#appearance .primary')
+        p.fill('#search','  tIDe ')
+        expect(p.locator('.result strong mark')).to_have_text(['Tide','tide'])
+        expect(p.locator('.result .excerpt mark')).to_have_text(['tide','tide','tide'])
+        expect(p.locator('.result .filename')).to_have_text('tide-log.txt')
+        p.fill('#search','tide')
+        if mobile: set_layout('gallery')
+        shot(device+'-passages')
+        set_layout('compact')
+        excerpt=p.locator('.result .excerpt').first
+        assert excerpt.bounding_box()['height']<=18
+        p.fill('#search','[a.*]')
+        expect(p.locator('.result strong mark')).to_have_text(['[a.*]','[A.*]'])
+        expect(excerpt.locator('mark')).to_have_text('[A.*]')
+        expect(excerpt).to_contain_text('🦀東京 [A.*] <svg>')
+        expect(p.locator('.row-copy img,.row-copy svg')).to_have_count(0)
+        assert len(excerpt.text_content())<=142
+        p.fill('#search','東京')
+        expect(excerpt.locator('mark')).to_have_text('東京')
+        p.fill('#search','Estuary')
+        expect(p.locator('.result')).to_have_count(2)
+        expect(p.locator('.result mark,.result .excerpt')).to_have_count(0)
+        p.fill('#search','')
+        expect(p.locator('.result .quote').first).to_be_hidden()
+        set_layout('gallery')
+        expect(p.locator('.result .quote').first).to_be_visible()
+        expect(p.locator('.result .quote').nth(1)).to_have_text('Check the tide before setting out.')
+        assert len(p.locator('.result .quote').last.text_content())<=142
+        if mobile: p.set_viewport_size({'width':320,'height':640})
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        ctx.close()
+        print(device,'offline matching passages and Gallery fallback OK')
+
+    for mobile in [False,True]:
+        device='mobile' if mobile else 'desktop'
+        ctx=profile(mobile)
+        p=page(ctx)
         if mobile: p.set_viewport_size({'width':360,'height':560})
         name='SKYDIVE TEST 2026-12-24 attachment.txt'
         other='Notes <img src=x>.txt'
