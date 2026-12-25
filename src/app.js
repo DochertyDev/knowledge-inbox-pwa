@@ -656,7 +656,7 @@ for (const action of ['archive','restore','add','remove']) {
   }
 }
 
-function render() {
+function render(restoreId) {
   if (!loaded) return layout()
   categories()
   const recent = !wide.matches && panel==='quick' && !editing
@@ -687,6 +687,12 @@ function render() {
     const action=empty.querySelector('button')
     action.textContent = limited ? 'Clear filters' : view==='inbox' ? 'Quick Save' : 'View inbox'
     action.onclick = limited ? clearResults : ()=>navigate(view==='inbox'?'quick':'browse',null,'inbox')
+  }
+  // A newer capture in another tab can push the history target past the
+  // saved batch. Only expand for a target still in the filtered results.
+  if (restoreId) {
+    const index = found.findIndex(r=>r.id===restoreId)
+    if (index>=limit) limit = Math.ceil((index+1)/batchSize)*batchSize
   }
   results = found
   visible = found.slice(0,limit)
@@ -1070,7 +1076,7 @@ function restoreEntry(state) {
   current = find(panel==='browse' && state.focus ? state.focus : state.selected)
   reset(find(state.edit))
   if (panel==='detail') detail(current)
-  render()
+  render(current?.id)
   $('browse').scrollTop = state.browse
   $('detail').scrollTop = state.detail
   window.scrollTo(0,state.y)
@@ -1079,7 +1085,7 @@ function restoreEntry(state) {
     const link = [...links].find(a=>a.rowId===state.focus)
     const target = link || links[0] || (panel==='quick' ? $('original') : $('search'))
     target.focus({preventScroll:true})
-    if (!link) target.scrollIntoView({block:'nearest'})
+    target.scrollIntoView({block:'nearest'})
   } else if (panel==='detail') $('edit').focus({preventScroll:true})
   else if (editing) $('title').focus()
 }

@@ -115,6 +115,52 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Another tab can move a saved history target beyond the last loaded row.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        other=page(ctx)
+        other.evaluate("""async()=>{
+          const db=await import('./store.js')
+          const captures=Array.from({length:151},(_,i)=>{
+            const id='r'+String(i).padStart(3,'0')
+            return {id,original:id,created:1750000000000}
+          })
+          await db.restore(new File([JSON.stringify({version:4,captures})],'rows.json'))
+        }""")
+        offline()
+        if mobile: p.click('.dock [data-view=inbox]')
+        p.click('#load-more')
+        results=p.locator('#list a.result')
+        expect(results).to_have_count(100)
+        expect(results.last).to_contain_text('r051')
+        results.last.click()
+        other.evaluate("async()=> (await import('./store.js')).save({original:'Newest'},[])")
+        offline()
+        expect(p.locator('#item-original')).to_have_text('r051')
+        p.go_back()
+        expect(p.locator('#total')).to_have_text('152 captures')
+        expect(results.nth(100)).to_be_focused()
+        expect(results.nth(100)).to_contain_text('r051')
+        expect(results.nth(100)).to_be_in_viewport()
+        expect(results).to_have_count(150)
+        if not mobile: expect(results.nth(100)).to_have_attribute('aria-current','true')
+
+        # If the target is no longer in Inbox, fall back to the first match.
+        results.nth(100).click()
+        other.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.toggle(await db.readCapture('r051'),'archived')
+        }""")
+        offline()
+        expect(p.locator('#total')).to_have_text('151 captures')
+        p.go_back()
+        expect(results.first).to_be_focused()
+        expect(results.first).to_contain_text('Newest')
+        expect(results.filter(has_text='r051')).to_have_count(0)
+        ctx.close()
+        print('Offline history across a shifted batch and excluded target OK',mobile)
+
     # Upgrade a v2 inbox with timestamp ties across page boundaries. Count
     # attachment reads separately from the one-time migration.
     for mobile in [False,True]:
