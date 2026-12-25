@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#20211E" />
+    <meta http-equiv="x-dns-prefetch-control" content="off" />
     <meta name="referrer" content="no-referrer" />
     <title>Knowledge Inbox</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:">
@@ -171,7 +172,8 @@
 <div id="item-category"></div><div id="item-cover" class="cover"></div>
 <h1 id="item-title"></h1><div class="reading-actions">
 <a id="open-link" target="_blank" rel="noopener noreferrer" class="primary">Open link <svg aria-hidden="true"><use href="#ArrowUpRight"></use></svg></a>
-<button id="copy" class="secondary"><svg aria-hidden="true"><use href="#Copy"></use></svg>Copy</button></div>
+<button id="copy" class="secondary"><svg aria-hidden="true"><use href="#Copy"></use></svg><span id="copy-label"></span></button>
+<button id="show-more" class="quiet" aria-controls="item-original" aria-expanded="false" hidden>Show more</button></div>
 <p id="item-original"></p><div class="personal block"><h2><svg aria-hidden="true"><use href="#StickyNote"></use></svg>Your note</h2><p id="annotation"></p></div></div><div id="files"></div></section>
 </main>
     <nav class="dock" aria-label="Quick navigation"><a data-view="inbox" href="#"><svg aria-hidden="true"><use href="#Inbox"></use></svg>Inbox</a><a data-view="quick" href="#"><svg aria-hidden="true"><use href="#Plus"></use></svg>Quick Save</a><a href="#" data-view="starred"><svg aria-hidden="true"><use href="#Star"></use></svg>Starred</a></nav>
