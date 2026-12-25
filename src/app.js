@@ -314,9 +314,11 @@ function categories() {
   $('suggestions').replaceChildren()
   $('category-choice').replaceChildren(new Option('All categories',''),new Option('Uncategorized',uncategorized))
   if (names.length) $('categories').append(node('div','Categories','category-heading'))
-  if (category && category!==uncategorized && !names.includes(category)) $('category-choice').append(new Option(category,category))
+  // Retain the selected category when a batch edit removes its last capture.
+  const categoryOption = name=>new Option('Category: '+name,name)
+  if (category && category!==uncategorized && !names.includes(category)) $('category-choice').append(categoryOption(category))
   for (const name of names) {
-    $('category-choice').append(new Option(name==='Uncategorized' ? 'Category: '+name : name,name))
+    $('category-choice').append(categoryOption(name))
     const button = node('button')
     button.append(icon('Tag'),node('span',name,'truncate'))
     button.setAttribute('aria-pressed',category===name)
