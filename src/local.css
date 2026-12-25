@@ -167,3 +167,4 @@
 #list .badge bdi {min-width:0}
 #list .badge span {flex:none}
 .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#load-more {display:flex; max-width:100%; white-space:normal; margin:1rem auto; min-height:44px; scroll-margin-bottom:6rem}

@@ -115,6 +115,166 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Another tab can move a saved history target beyond the last loaded row.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        other=page(ctx)
+        other.evaluate("""async()=>{
+          const db=await import('./store.js')
+          const captures=Array.from({length:151},(_,i)=>{
+            const id='r'+String(i).padStart(3,'0')
+            return {id,original:id,created:1750000000000}
+          })
+          await db.restore(new File([JSON.stringify({version:4,captures})],'rows.json'))
+        }""")
+        offline()
+        if mobile: p.click('.dock [data-view=inbox]')
+        p.click('#load-more')
+        results=p.locator('#list a.result')
+        expect(results).to_have_count(100)
+        expect(results.last).to_contain_text('r051')
+        results.last.click()
+        other.evaluate("async()=> (await import('./store.js')).save({original:'Newest'},[])")
+        offline()
+        expect(p.locator('#item-original')).to_have_text('r051')
+        p.go_back()
+        expect(p.locator('#total')).to_have_text('152 captures')
+        expect(results.nth(100)).to_be_focused()
+        expect(results.nth(100)).to_contain_text('r051')
+        expect(results.nth(100)).to_be_in_viewport()
+        expect(results).to_have_count(150)
+        if not mobile: expect(results.nth(100)).to_have_attribute('aria-current','true')
+
+        # If the target is no longer in Inbox, fall back to the first match.
+        results.nth(100).click()
+        other.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.toggle(await db.readCapture('r051'),'archived')
+        }""")
+        offline()
+        expect(p.locator('#total')).to_have_text('151 captures')
+        p.go_back()
+        expect(results.first).to_be_focused()
+        expect(results.first).to_contain_text('Newest')
+        expect(results.filter(has_text='r051')).to_have_count(0)
+        ctx.close()
+        print('Offline history across a shifted batch and excluded target OK',mobile)
+
+    # Upgrade a v2 inbox with timestamp ties across page boundaries. Count
+    # attachment reads separately from the one-time migration.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        ctx.add_init_script("""{
+          window.bodyReads=0
+          for (const method of ['get','getAll','openCursor']) {
+            const original=IDBObjectStore.prototype[method]
+            IDBObjectStore.prototype[method]=function(...args){
+              if (this.name==='attachments') window.bodyReads++
+              return original.apply(this,args)
+            }
+          }
+        }""")
+        seed=ctx.new_page()
+        seed.route(url,lambda route:route.fulfill(content_type='text/html',body='<link rel="icon" href="data:,">'))
+        seed.goto(url)
+        seed.evaluate("""()=>new Promise((resolve,reject)=>{
+          const req=indexedDB.open('knowledge-inbox:/knowledge-inbox-pwa/',2)
+          req.onerror=()=>reject(req.error)
+          req.onsuccess=()=>{req.result.close(); resolve()}
+          req.onupgradeneeded=()=>{
+            const store=req.result.createObjectStore('captures',{keyPath:'id'})
+            store.createIndex('created','created')
+            for(let i=0;i<1003;i++) {
+              const id=String(i).padStart(4,'0')
+              const blobs=i%5 ? [] : [new Blob([id,'x'.repeat(65532)])]
+              const files=blobs.map(blob=>({name:'log-'+id+'.txt',type:'text/plain',size:blob.size}))
+              store.add({id,title:'Shore survey '+id,original:'Tide observations at station '+i,
+                categories:[i%2?'North':'South'],archived:i%7===0,starred:i%3===0,
+                created:1750000000000+(i%9)*86400000,revision:id,files,blobs})
+            }
+          }
+        })""")
+        seed.close()
+        p=page(ctx)
+        offline()
+        if mobile: p.click('.dock [data-view=inbox]')
+        ordered=sorted(range(1003),key=lambda i:(i%9,i))
+        inbox=[i for i in reversed(ordered) if i%7]
+        results=p.locator('.result')
+        more=p.get_by_role('button',name=re.compile('^Load more'))
+        def check_page(ids,count=50):
+            expect(p.locator('#total')).to_have_text(f'{len(ids)} captures')
+            assert results.evaluate_all('rows=>rows.map(a=>Number(a.rowId))')==ids[:count]
+            assert more.is_visible()==(count<len(ids))
+        check_page(inbox)
+        results.last.press('ArrowDown')
+        expect(more).to_be_focused()
+        more.press('ArrowUp')
+        expect(results.last).to_be_focused()
+        results.last.press('ArrowDown')
+        shot(('mobile' if mobile else 'desktop')+'-load-more')
+        more.press('Enter')
+        expect(results.nth(50)).to_be_focused()
+        check_page(inbox,100)
+        results.nth(67).click()
+        expect(p.locator('#item-title')).to_have_text(f'Shore survey {inbox[67]:04}')
+        p.go_back()
+        expect(results.nth(67)).to_be_focused()
+        check_page(inbox,100)
+        p.go_forward()
+        expect(p.locator('#edit')).to_be_focused()
+        expect(p.locator('#item-title')).to_have_text(f'Shore survey {inbox[67]:04}')
+        assert p.evaluate('bodyReads')==0
+        offline()
+        expect(p.locator('#item-title')).to_have_text(f'Shore survey {inbox[67]:04}')
+        p.go_back()
+        expect(results.nth(67)).to_be_focused()
+        p.click('#select-results')
+        p.click('#select-visible')
+        more.click()
+        expect(p.locator('#list input:checked')).to_have_count(100)
+        expect(p.locator('#list input').nth(100)).to_be_focused()
+        p.fill('#search','log-')
+        expect(p.locator('#list input:checked')).to_have_count(sum(i%5==0 for i in inbox[:100]))
+        p.click('#cancel-batch')
+        check_page([i for i in inbox if i%5==0])
+        p.click('#expand-filters')
+        p.select_option('#category-choice','North')
+        check_page([i for i in inbox if i%5==0 and i%2])
+        more.click()
+        p.fill('#search','')
+        check_page([i for i in inbox if i%2])
+        p.click('#clear-all')
+        # Exercise every boundary in both directions, including the short tail.
+        for order,expected in [('oldest',list(reversed(inbox))),('new',inbox)]:
+            p.select_option('#sort-picker',order)
+            check_page(expected)
+            p.evaluate("""()=>{
+              const more=document.querySelector('#load-more')
+              for(let i=0;i<20 && !more.hidden;i++) more.click()
+            }""")
+            check_page(expected,len(expected))
+        elapsed=p.evaluate("""()=>{
+          const search=document.querySelector('#search'), start=performance.now()
+          for(let i=0;i<24;i++){
+            search.value=['log-','station 9','north',''][i%4]
+            search.dispatchEvent(new Event('input'))
+            if(document.querySelectorAll('.result').length>50) throw Error('Unbounded search')
+          }
+          return performance.now()-start
+        }""")
+        check_page(inbox)
+        p.click("[data-scope=archive]" if mobile else "#views [data-view=archive]")
+        check_page([i for i in reversed(ordered) if not i%7])
+        p.fill('#search','log-0000')
+        expect(results).to_have_count(1)
+        assert p.evaluate('bodyReads')==0
+        results.click()
+        assert download('#files button')==b'0000'+b'x'*65532
+        assert p.evaluate('bodyReads')==1
+        ctx.close()
+        print('Large offline inbox OK',mobile,'24 searches (ms)',round(elapsed))
     # A visible alert can still be covered by the fixed phone dock.
     for (width,height),keyboard in product([(390,844),(320,568)],[False,True]):
         mobile=True
@@ -916,7 +1076,7 @@ with sync_playwright() as playwright:
         p.get_by_role('button',name='Save another').click()
         expect(p.locator('.result')).to_have_count(1)
         assert p.evaluate("""async()=>{
-          const rows=await (await import('./store.js')).list()
+          const rows=await (await import('./store.js')).list(true)
           return rows.length===2 && await rows[0].blobs[0].text()
         }""")==payload.decode()
         if not p.locator('#quick').is_visible(): p.click('[data-view=quick]' if mobile else '#compose')
@@ -1015,7 +1175,7 @@ with sync_playwright() as playwright:
         after=states()
         assert after[2]==before[2] and not any(r[0] for r in after[:2])
         assert p.evaluate("""async()=>{
-          const row=(await (await import('./store.js')).list())[0]
+          const row=(await (await import('./store.js')).list(true))[0]
           return row.starred && row.categories[0]==='Field notes' && await row.blobs[0].text()==='shore'
         }""")
         expect(p.locator('#search')).to_have_value('Bay')
@@ -1585,7 +1745,7 @@ with sync_playwright() as playwright:
         assert p.evaluate("""async()=>{
           const db=await import('./store.js')
           const tar=await db.backup(true)
-          return tar.size>0 && await (await db.list())[0].blobs[0].text()==='shore'
+          return tar.size>0 && await (await db.list(true))[0].blobs[0].text()==='shore'
         }""")
         p.fill('#search','')
         p.click('#select-results')
@@ -1944,7 +2104,7 @@ with sync_playwright() as playwright:
           catch(e) {if (!e.message.includes('damaged')) throw e}
           if ((await db.list())[0].revision !== edited.revision) throw Error('Modified on failure')
           const result = await db.restore(tar)
-          const [updated] = await db.list()
+          const [updated] = await db.list(true)
           if (result.recovered!==1 || result.conflicts.length!==1 ||
               await result.conflicts[0].blob.text()!=='old' ||
               updated.title!=='Local journal' || updated.note!=='Keep this edit' || !updated.starred ||
@@ -2330,11 +2490,11 @@ with sync_playwright() as playwright:
       const a=await db.save({original:'first'},[new File(['one'],'same.txt')])
       const b=await db.save({original:'second'},[new File(['two'],'same.txt')])
       await db.remove(a)
-      const [remaining,legacy]=await db.list()
+      const [remaining,legacy]=await db.list(true)
       if(legacy.id!=='fixture'||remaining.id!==b.id||await remaining.blobs[0].text()!=='two') return false
       await db.save({original:'updated'},[],b)
       try {await db.remove(b); return false} catch(e) {if(!e.message.includes('elsewhere'))throw e}
-      return (await db.list())[0].blobs.length===0
+      return (await db.list(true))[0].blobs.length===0
     }""")
     fixture={'version':4,'captures':[{'id':'legacy-42','created':'2024-01-02T10:00:00Z',
               'title':None,'original':'Fixture text','note':None,'archived':False}]*2}
