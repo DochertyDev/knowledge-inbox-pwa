@@ -269,12 +269,28 @@ wide.onchange = ()=>{ appearance(); render() }
 function inView(r,scope) {
   return scope==='all' || (scope==='archive' ? r.archived : scope==='starred' ? r.starred : !r.archived)
 }
+// Stored category names are trimmed and nonempty, including on import.
+const uncategorized = ' '
+const facets = ['type','category-choice','note-choice','date-choice']
+function narrowed() {
+  return $('search').value || facets.some(id=>$(id).value)
+}
 function filtered() {
+  const notes = $('note-choice').value
+  const days = Number($('date-choice').value)
+  // Construct each midnight independently. DST can change the length of a day.
+  const now = new Date()
+  const midnight = offset=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+offset).getTime()
+  const start = midnight(1-days), end = midnight(1)
   const type = $('type').value
   const matches = db.search(rows,$('search').value).filter(r=>{
-    if (!inView(r,view) || (category && !r.categories?.includes(category))) return false
+    if (!inView(r,view)) return false
+    if (category===uncategorized) {
+      if (r.categories?.length) return false
+    } else if (category && !r.categories?.includes(category)) return false
+    if (notes && !!r.note?.trim() !== (notes==='with')) return false
+    if (days && !(r.created>=start && r.created<end)) return false
     if (type==='file') return r.files.length
-    if (type==='note') return r.note.trim()
     if (type==='text') return r.original.trim() && !webLink(r.original)
     if (type==='link') return webLink(r.original)
     return true
@@ -296,11 +312,13 @@ function categories() {
   $('known').replaceChildren(...names.map(n=>new Option(n,n)))
   $('categories').replaceChildren()
   $('suggestions').replaceChildren()
-  $('category-choice').replaceChildren(new Option('All categories',''))
+  $('category-choice').replaceChildren(new Option('All categories',''),new Option('Uncategorized',uncategorized))
   if (names.length) $('categories').append(node('div','Categories','category-heading'))
-  if (category && !names.includes(category)) $('category-choice').append(new Option(category,category))
+  // Retain the selected category when a batch edit removes its last capture.
+  const categoryOption = name=>new Option('Category: '+name,name)
+  if (category && category!==uncategorized && !names.includes(category)) $('category-choice').append(categoryOption(category))
   for (const name of names) {
-    $('category-choice').append(new Option(name,name))
+    $('category-choice').append(categoryOption(name))
     const button = node('button')
     button.append(icon('Tag'),node('span',name,'truncate'))
     button.setAttribute('aria-pressed',category===name)
@@ -308,18 +326,29 @@ function categories() {
     $('categories').append(button)
   }
   $('category-choice').value = category
-  if (!category && !$('type').value && $('facets').hidden) {
+  if (!narrowed() && $('facets').hidden) {
     for (const name of names.slice(0,4)) {
       const hint = node('button',name,'hint truncate')
       hint.onclick = ()=>filterCategory(name)
       $('suggestions').append(hint)
     }
   }
-  for (const id of ['category-choice','type']) if ($(id).value) {
+  for (const id of facets) if ($(id).value) {
     const pick = node('button',$(id).selectedOptions[0].text,'applied')
+    pick.setAttribute('aria-label','Remove '+pick.textContent+' filter')
     pick.append(icon('X'))
-    pick.onclick = ()=>{ $(id).value=''; $(id).onchange() }
+    pick.onclick = ()=>{
+      $(id).value=''
+      $(id).onchange()
+      $($('facets').hidden ? 'expand-filters' : id).focus()
+    }
     $('suggestions').append(pick)
+  }
+  if (narrowed()) {
+    const clear = node('button','Clear all')
+    clear.id = 'clear-all'
+    clear.onclick = clearResults
+    $('suggestions').append(clear)
   }
 }
 // Keep selection local to the rendered list, never in navigation or draft state.
@@ -481,16 +510,16 @@ function render() {
   $('load-state').hidden = !recent || !!found.length
   if (!$('load-state').hidden) $('load-status').textContent = 'No recent captures.'
   if (!empty.hidden) {
-    const narrowed = category || $('type').value || $('search').value
+    const limited = narrowed()
     empty.querySelector('.illustration').replaceChildren(artwork(0))
-    empty.querySelector('strong').textContent = narrowed ? 'No matches' :
+    empty.querySelector('strong').textContent = limited ? 'No matches' :
       ({starred:'No starred captures yet',archive:'Your archive is empty'})[view] || 'Your inbox is clear'
-    empty.querySelector('p').textContent = narrowed ? 'Try a shorter search or clear the filters.' :
+    empty.querySelector('p').textContent = limited ? 'Try a shorter search or clear the filters.' :
       view==='starred' ? 'Tap the star on a capture to find it here.' :
       view==='archive' ? 'Move finished captures here to keep them out of your inbox.' : 'Keep a link or a thought on this device.'
     const action=empty.querySelector('button')
-    action.textContent = narrowed ? 'Clear filters' : view==='inbox' ? 'Quick Save' : 'View inbox'
-    action.onclick = ()=>navigate(!narrowed && view==='inbox'?'quick':'browse',null,narrowed?view:'inbox')
+    action.textContent = limited ? 'Clear filters' : view==='inbox' ? 'Quick Save' : 'View inbox'
+    action.onclick = limited ? clearResults : ()=>navigate(view==='inbox'?'quick':'browse',null,'inbox')
   }
   visible = found
   if (selectedIds) {
@@ -598,7 +627,7 @@ $('copy').onclick=async()=>{
   try {await navigator.clipboard.writeText(current.original); notify('Copied')}
   catch {notify('Select the text to copy it manually.')}
 }
-$('type').onchange = $('sort-picker').onchange = listChanged
+$('note-choice').onchange = $('date-choice').onchange = $('type').onchange = $('sort-picker').onchange = listChanged
 $('category-choice').onchange = ()=>filterCategory($('category-choice').value)
 $('expand-filters').onclick = ()=>{
   $('facets').hidden=!$('facets').hidden
@@ -626,7 +655,7 @@ function detail(r) {
   $('move').title=r.archived?'Move to inbox':'Archive'
   $('move').setAttribute('aria-label',$('move').title)
   $('item-star').setAttribute('aria-pressed',!!r.starred)
-  $('annotation').parentElement.hidden=!r.note
+  $('annotation').parentElement.hidden=!r.note?.trim()
   const url = webLink(r.original)
   $('item-original').classList.toggle('url',!!url)
 
@@ -701,8 +730,13 @@ function reset(r) {
 }
 function clearFilters() {
   $('search').value=''
-  $('type').value=''
+  for (const id of facets) $(id).value=''
   category=''
+}
+function clearResults() {
+  clearFilters()
+  listChanged()
+  $('search').focus()
 }
 function hasChanges() {
   const changedFields = ['title','original','note'].some(k=>$(k).value!==(editing?.[k] || ''))
@@ -723,6 +757,7 @@ history.replaceState(entry,'')
 
 function snapshot(focus) {
   return {panel,view,quickDismissed,category,query:$('search').value,type:$('type').value,
+    notes:$('note-choice').value,days:$('date-choice').value,
     sort:$('sort-picker').value,collapsed:$('facets').hidden,
     selected:current?.id,edit:editing?.id,focus,
     y:scrollY,browse:$('browse').scrollTop,detail:$('detail').scrollTop,
@@ -759,7 +794,9 @@ function restoreEntry(state) {
   view = state.view
   category = state.category
   $('search').value = state.query
-  $('type').value = state.type
+  $('type').value = state.type==='note' ? '' : state.type
+  $('note-choice').value = state.type==='note' ? 'with' : state.notes || ''
+  $('date-choice').value = state.days || ''
   $('sort-picker').value = state.sort
   $('facets').hidden = state.collapsed
   $('expand-filters').setAttribute('aria-expanded',!state.collapsed)

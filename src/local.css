@@ -31,7 +31,9 @@
 #item-category .badge, #suggestions button {max-width:100%;overflow-wrap:anywhere}
 #ready-home {margin-left:auto}
 #recent {display:flex;justify-content:space-between;margin-top:24px;color:var(--muted);font-size:.8rem}
-#facets select {flex:1;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
+#facets {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#suggestions #clear-all {background:transparent;text-decoration:underline;text-underline-offset:3px}
+#facets select {width:100%;min-height:40px;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
 #capture #category-field {align-items:center}
 #category {min-width:0;flex:1}
 #host {display:block;font-size:.85rem}

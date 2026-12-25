@@ -1,4 +1,6 @@
 """Run with Python, playwright and system Chromium. Uses temporary profiles only."""
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from itertools import product
@@ -104,6 +106,149 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Category names can match built-in filters, even after the last use is removed.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          for (const title of ['Uncategorized','Today'])
+            await db.save({title,original:'Field guide',categories:[title]},[])
+        }""")
+        offline()
+        p.click(('.dock' if mobile else '#views')+' [data-view=inbox]')
+        p.click('#expand-filters')
+        choice=p.locator('#category-choice')
+        choice.select_option(label='Category: Uncategorized')
+        expect(p.locator('.result strong')).to_have_text(['Uncategorized'])
+        p.click('#select-results')
+        p.click('#select-visible')
+        expect(p.locator('#selected-count')).to_have_text('1 selected')
+        p.click('#categorize')
+        p.fill('#batch-category','Uncategorized')
+        p.click('#batch-remove')
+        expect(p.locator('#batch')).to_be_hidden()
+        expect(p.locator('#total')).to_have_text('0 captures')
+        p.reload()
+        expect(choice).to_have_value('Uncategorized')
+        expect(choice.locator('option:checked')).to_have_text('Category: Uncategorized')
+        expect(choice.get_by_role('option',name='Uncategorized',exact=True)).to_have_count(1)
+        expect(p.get_by_role('button',name='Remove Category: Uncategorized filter')).to_have_text('Category: Uncategorized')
+        choice.select_option(label='Uncategorized')
+        expect(p.locator('.result strong')).to_have_text(['Uncategorized'])
+        p.get_by_role('button',name='Remove Uncategorized filter').press('Enter')
+        expect(choice).to_be_focused()
+        expect(p.locator('#total')).to_have_text('2 captures')
+
+        choice.select_option(value='Today')
+        p.select_option('#date-choice','1')
+        expect(p.locator('.result strong')).to_have_text(['Today'])
+        p.click('.result')
+        p.go_back()
+        expect(p.locator('.result')).to_be_focused()
+        category_button=p.get_by_role('button',name='Remove Category: Today filter',exact=True)
+        date_button=p.get_by_role('button',name='Remove Today filter',exact=True)
+        expect(category_button).to_have_text('Category: Today')
+        expect(date_button).to_have_text('Today')
+        date_button.press('Enter')
+        expect(p.locator('#date-choice')).to_be_focused()
+        expect(choice).to_have_value('Today')
+        expect(p.locator('#total')).to_have_text('1 capture')
+        p.select_option('#date-choice','1')
+        category_button.press('Space')
+        expect(choice).to_be_focused()
+        expect(p.locator('#date-choice')).to_have_value('1')
+        expect(p.locator('#total')).to_have_text('2 captures')
+        ctx.close()
+        print('Distinct category and built-in filters OK',mobile)
+
+    # Local midnight to midnight across both DST transitions, offline.
+    for mobile,zone,day in [(False,'America/Halifax','2026-03-08'),
+                            (True,'Europe/Berlin','2026-10-25')]:
+        ctx=b.new_context(timezone_id=zone,is_mobile=mobile,has_touch=mobile,
+                          viewport={'width':390,'height':844} if mobile else {'width':1366,'height':850})
+        p=page(ctx)
+        today=datetime.fromisoformat(day).replace(tzinfo=ZoneInfo(zone))
+        p.clock.set_fixed_time(today+timedelta(hours=12))
+        offline()
+        def midnight(offset):
+            return int((today+timedelta(days=offset)).timestamp()*1000)
+        def capture(title,when,**extra):
+            return dict(id=title.replace(' ','-'),title=title,original='Coastal trail survey',
+                        created=when,starred=True,**extra)
+        captures=[
+            capture('Tomorrow',midnight(1)),
+            capture('Tide pools',midnight(1)-1,note='  '),
+            capture('Harbour walk',midnight(0)),
+            capture('Salt marsh',midnight(0)-1,note='Bring binoculars'),
+            capture('Cliff path',midnight(-6)),
+            capture('Lighthouse',midnight(-6)-1),
+            capture('Boardwalk',midnight(-29)),
+            capture('Old pier',midnight(-29)-1),
+            capture('Dunes',midnight(0)+1,categories=['Uncategorized']),
+            dict(capture('Map',midnight(0)+2),original='https://example.org/trail'),
+            capture('Jetty',midnight(0)+3,archived=True)]
+        p.click('#more')
+        p.click('#backups')
+        restore(json.dumps(dict(version=4,captures=captures)).encode(),'json','11 restored')
+        p.click('#close')
+        p.click(('.dock' if mobile else '#views')+' [data-view=starred]')
+        p.fill('#search','trail')
+        p.get_by_role('button',name='Filters',exact=True).click()
+        p.select_option('#type','text')
+        p.select_option('#category-choice',label='Category: Uncategorized')
+        expect(p.locator('.result strong')).to_have_text(['Dunes'])
+        p.select_option('#category-choice',' ')
+        p.select_option('#note-choice','without')
+        titles=p.locator('.result strong')
+        for days,count in [('1',3),('30',6),('7',4)]:
+            p.select_option('#date-choice',days)
+            expect(titles).to_have_text(['Tide pools','Jetty','Harbour walk','Cliff path','Lighthouse','Boardwalk'][:count])
+        expect(p.locator('.applied')).to_have_count(4)
+        shot(('mobile' if mobile else 'desktop')+'-combined-filters')
+        p.select_option('#sort-picker','oldest')
+        p.locator('.result').first.click()
+        p.reload()
+        expect(p.locator('#edit')).to_be_visible()
+        p.go_back()
+        expect(p.locator('.result').first).to_be_focused()
+        expect(titles).to_have_text(['Cliff path','Harbour walk','Jetty','Tide pools'])
+        p.go_forward()
+        expect(p.locator('#edit')).to_be_visible()
+        p.go_back()
+        p.click('#select-results')
+        p.click('#select-visible')
+        p.select_option('#date-choice','1')
+        expect(p.locator('#list input:checked')).to_have_count(3)
+        p.click('#cancel-batch')
+        p.get_by_role('button',name='Remove Today filter').press('Enter')
+        expect(p.locator('#date-choice')).to_be_focused()
+        expect(titles).to_have_count(8)
+        p.select_option('#note-choice','with')
+        expect(titles).to_have_text(['Salt marsh'])
+        p.select_option('#date-choice','1')
+        expect(p.locator('#empty strong')).to_have_text('No matches')
+        p.click('#expand-filters')
+        p.locator('#clear-all').press('Space')
+        expect(p.locator('#search')).to_be_focused()
+        expect(p.locator('#search')).to_have_value('')
+        expect(p.locator('.applied')).to_have_count(0)
+        expect(p.locator('#sort-picker')).to_have_value('oldest')
+        expect(titles).to_have_count(11)
+        for scope,expected in [('archive',['Jetty']),('inbox',['Harbour walk','Tide pools']),
+                               ('all',['Harbour walk','Jetty','Tide pools'])]:
+            p.click(f'#scopes [data-scope={scope}]' if mobile else f'#views [data-view={scope}]')
+            if not p.is_visible('#facets'): p.click('#expand-filters')
+            p.select_option('#date-choice','1')
+            p.select_option('#category-choice',' ')
+            p.select_option('#type','text')
+            p.select_option('#sort-picker','oldest')
+            expect(titles).to_have_text(expected)
+            p.select_option('#sort-picker','new')
+            expect(titles).to_have_text(expected[::-1])
+        ctx.close()
+        print('Combined filters and local dates OK',zone)
+
     # A second tab can add a link after Quick Save loaded. No fetch or
     # navigation is needed to inspect the local copy, even offline.
     for mobile in [False,True]:
@@ -713,6 +858,8 @@ with sync_playwright() as playwright:
             p.fill('#search','Shoreline')
         if control=='type':
             p.click('#expand-filters')
+            p.select_option('#date-choice','7')
+            p.select_option('#note-choice','without')
             p.select_option('#type','text')
         if control=='sort': p.select_option('#sort-picker','oldest')
         p.evaluate('finishRetry()')
@@ -729,6 +876,8 @@ with sync_playwright() as playwright:
             p.click('#cancel-batch')
         if control=='type':
             expect(p.locator('#facets')).to_be_visible()
+            expect(p.locator('#date-choice')).to_have_value('7')
+            expect(p.locator('#note-choice')).to_have_value('without')
             expect(p.locator('#type')).to_have_value('text')
         if control=='sort': expect(p.locator('#sort-picker')).to_have_value('oldest')
         if control=='forward':
