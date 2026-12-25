@@ -412,10 +412,11 @@ function layout() {
   $('detail').hidden = !current || panel==='quick' || (!wide.matches && panel!=='detail')
   const statusParent = recent ? $('recent') : $('ready-home')
   if ($('ready').parentElement!==statusParent) statusParent.append($('ready'))
-  const active = panel==='quick' ? 'quick' : view
+  const fromRecent = panel==='detail' && origin?.panel==='quick'
+  const dockView = panel==='quick' || fromRecent ? 'quick' : view==='starred' ? 'starred' : 'inbox'
   for (const a of document.querySelectorAll('[data-view],[data-scope]')) {
     const target = a.dataset.view || a.dataset.scope
-    const selected = a.closest('.dock') ? active : view
+    const selected = a.closest('.dock') ? dockView : view
     if (target===selected) a.setAttribute('aria-current','page')
     else a.removeAttribute('aria-current')
   }
@@ -760,7 +761,7 @@ function appendResults(batch) {
       result.rowId = r.id
       result.href = '#'
       result.onclick = e=>{e.preventDefault(); navigate('detail',r)}
-      if (current?.id === r.id) result.setAttribute('aria-current','true')
+      if ((editing ?? current)?.id === r.id) result.setAttribute('aria-current','true')
     }
     const url = webLink(r.original)
     const mark = node('span',null,'type-icon '+(url?'link':'text'))
