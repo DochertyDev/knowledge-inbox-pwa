@@ -115,6 +115,35 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # A visible alert can still be covered by the fixed phone dock.
+    for (width,height),keyboard in product([(390,844),(320,568)],[False,True]):
+        mobile=True
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        p.set_viewport_size({'width':width,'height':height})
+        add('Trail map','https://example.org/trail')
+        p.click('.result')
+        p.tap('#edit')
+        p.fill('#title','Updated trail map')
+        with p.expect_file_chooser() as chooser:
+            if keyboard:
+                for _ in range(5): p.keyboard.press('Tab')
+                expect(p.locator('#attach')).to_be_focused()
+                p.keyboard.press('Enter')
+            else: p.tap('#attach')
+        chooser.value.set_files([{'name':'map.txt','mimeType':'text/plain','buffer':payload}]*6)
+        expect(p.locator('#attach')).to_be_focused()
+        expect(p.locator('#save-error')).to_contain_text('up to 5')
+        expect(p.locator('#title')).to_have_value('Updated trail map')
+        expect(p.locator('#pending-files button')).to_have_count(0)
+        top=p.locator('#edit-actions').bounding_box()
+        dock=p.locator('.dock').bounding_box()
+        for selector in ['#attach','#save-error']:
+            box=p.locator(selector).bounding_box()
+            assert top['y']+top['height']<=box['y'] and box['y']+box['height']<=dock['y'], (selector,box,top,dock)
+        ctx.close()
+        print('Offline attachment rejection visible',width,keyboard)
     for mobile in [False,True]:
         ctx=profile(mobile)
         p=page(ctx)

@@ -1181,7 +1181,11 @@ $('attachments').onchange = e=>{
     $('save-error').textContent = ''
   } catch (err) {
     $('save-error').textContent = message(err)
-    if (editing) $('attach').focus()
+    if (editing) {
+      $('attach').focus()
+      // The button can already be visible while the new alert sits under the dock.
+      $('save-error').scrollIntoView({block:'nearest'})
+    }
   }
   e.target.value = ''
 }
