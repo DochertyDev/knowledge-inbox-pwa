@@ -65,6 +65,7 @@ def add(title,original,filename=None):
         p.click('#draft-icon')
         art={'Coastal paths':'alpine','Sketchbook':'dunes','A guide to tidal pools':'forest'}[title]
         p.click(f'#art-gallery [aria-label="{art}"]')
+        p.click('#apply-art')
     p.fill('#title',title)
     p.fill('#original',original)
     if filename:
@@ -74,6 +75,7 @@ def add(title,original,filename=None):
         p.fill('#category','Field notes, Coast')
         p.click('#draft-icon')
         p.click('[aria-label="isles"]')
+        p.click('#apply-art')
         p.click('#toggle-note')
         p.fill('#note','Look for tidal pools')
         shot(device+'-quick')
@@ -2083,6 +2085,26 @@ with sync_playwright() as playwright:
         print('Offline browsing history OK',base,mobile)
         ctx.close()
 
+    # Restore the original numeric choices and Automatic into an empty library.
+    ctx=profile()
+    p=page(ctx)
+    offline()
+    p.evaluate("""async () => {
+      const db = await import('./store.js')
+      const choices = [null,0,1,2,3,4,5]
+      for (const scene of choices) await db.save({original:'Scene '+scene,scene},[])
+      for (const ext of ['json','tar']) {
+        const backup = new File([await db.backup(ext==='tar')],'art.'+ext)
+        for (const row of await db.list()) await db.remove(row)
+        await db.restore(backup)
+        const rows = await db.list()
+        for (const scene of choices)
+          if (rows.find(row=>row.original==='Scene '+scene)?.scene!==scene)
+            throw Error('Changed artwork in '+ext)
+      }
+    }""")
+    ctx.close()
+
     for base,mobile in product([url.removesuffix('knowledge-inbox-pwa/'),url],[False,True]):
         ctx=profile(mobile,base)
         ctx.add_init_script("""{
@@ -2164,20 +2186,34 @@ with sync_playwright() as playwright:
         p.set_input_files('#attachments',second)
         check_image('#draft-icon',360)
         p.click('#draft-icon')
-        p.click('#art-gallery [aria-label="coast"]')
-        expect(p.locator('#draft-icon .scene')).to_be_visible()
+        check_image('#art-preview',360)
+        p.press('#art-gallery [aria-label="coast"]','Space')
+        expect(p.locator('#art-preview use')).to_have_attribute('href','#coast')
+        check_image('#draft-icon',360)
+        p.press('#apply-art','Enter')
+        expect(p.locator('#draft-icon')).to_be_focused()
+        expect(p.locator('#draft-icon use')).to_have_attribute('href','#coast')
+        def saved_scene():
+            return p.evaluate("async () => (await (await import('./store.js')).list())[0].scene")
+        assert saved_scene() is None
         p.click('#save')
         expect(p.locator('.result .scene')).to_be_visible()
         p.click('.result')
         expect(p.locator('#item-cover .scene')).to_be_visible()
         p.click('#edit')
         p.click('#draft-icon')
+        expect(p.locator('#art-preview use')).to_have_attribute('href','#coast')
         p.click('#art-auto')
+        check_image('#art-preview',360)
+        expect(p.locator('#draft-icon use')).to_have_attribute('href','#coast')
+        p.click('#apply-art')
+        assert saved_scene()==0
         check_image('#draft-icon',360)
         p.click('#save')
         check_image('.result',360)
         p.click('.result')
         check_image('#item-cover',360)
+        assert saved_scene() is None
         ctx.close()
         print('Offline image previews OK',base,mobile)
     for mobile in [False,True]:
@@ -2381,6 +2417,14 @@ with sync_playwright() as playwright:
         p.click('#favorite')
         p.click('#draft-icon')
         p.click('#art-gallery [aria-label="isles"]')
+        p.click('#apply-art')
+        p.click('#draft-icon')
+        p.click('[aria-label="forest"]')
+        expect(p.locator('#art-preview use')).to_have_attribute('href','#forest')
+        expect(p.locator('#draft-icon use')).to_have_attribute('href','#isles')
+        shot(device+'-art-picker')
+        p.click('#cancel-art')
+        expect(p.locator('#draft-icon')).to_be_focused()
         chart={'name':'tides.txt','mimeType':'text/plain','buffer':payload}
         if mobile: p.set_input_files('#attachments',[chart,attachment])
         offline()
@@ -2391,6 +2435,19 @@ with sync_playwright() as playwright:
         expect(p.locator('#category')).to_have_value('Coast, Field notes')
         expect(p.locator('#favorite')).to_have_attribute('aria-pressed','true')
         expect(p.locator('#draft-icon use')).to_have_attribute('href','#isles')
+        draft = "sessionStorage.getItem('inbox-draft-v1:'+location.pathname)"
+        recovered=p.evaluate(draft)
+        assert json.loads(recovered)['scene']==5
+        for action in ['Escape','#dismiss-art']:
+            p.click('#draft-icon')
+            expect(p.locator('#art-preview use')).to_have_attribute('href','#isles')
+            p.click('[aria-label="moon"]')
+            expect(p.locator('#art-gallery [aria-pressed=true]')).to_have_attribute('aria-label','moon')
+            if action=='Escape': p.keyboard.press(action)
+            else: p.click(action)
+            expect(p.locator('#draft-icon')).to_be_focused()
+            expect(p.locator('#draft-icon use')).to_have_attribute('href','#isles')
+            assert p.evaluate(draft)==recovered
         assert p.url==url
         shot(device+'-draft')
         if mobile:
@@ -2487,6 +2544,7 @@ with sync_playwright() as playwright:
         if not p.locator('#quick').is_visible(): p.click('[data-view=quick]' if mobile else '#compose')
         p.click('#draft-icon')
         p.click('[aria-label="coast"]')
+        p.click('#apply-art')
         p.click('#toggle-category')
         p.fill('#category','Nature')
         p.set_input_files('#attachments',{'name':'tides.txt','mimeType':'text/plain','buffer':b'High tide at six.'})

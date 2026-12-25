@@ -2219,6 +2219,9 @@ main#main {padding:20px 18px calc(100px + env(safe-area-inset-bottom));max-width
 #art-picker h2 { margin:0; }
 #art-picker h3 { font:600 .9rem system-ui; margin:18px 0 10px; }
 #art-picker p { font-size:.875rem; margin:8px 0; color:var(--muted); }
+#art-preview { width:100%; height:clamp(80px,18vh,160px); }
+#art-picker #art-caption { margin:6px 0 14px; text-transform:capitalize; }
+#art-picker .actions button { flex:1; }
 #art-auto { width:100%; }
 #art-more { background:transparent; border:0; padding:0 3px; margin-top:8px; color:var(--accent); font-size:.875rem; text-decoration:underline; text-underline-offset:3px }
 .art-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:9px; }
