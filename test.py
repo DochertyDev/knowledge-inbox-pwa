@@ -145,6 +145,65 @@ with sync_playwright() as playwright:
     expect(selected).to_contain_text('Coastal paths updated')
     ctx.close()
     print('Desktop reader and editor selection OK')
+    # Phone destinations group scopes, while the reader retains its entry point.
+    ctx=profile(True)
+    p=page(ctx)
+    offline()
+    restore_transects()
+    def check_dock(destination):
+        expect(p.locator('.dock [aria-current]')).to_have_attribute('data-view',destination)
+        expect(p.locator('.dock [aria-current=page]')).to_be_visible()
+
+    p.tap('.dock [data-view=inbox]')
+    p.locator('.result').first.tap()
+    p.tap('#move')
+    expect(p.locator('#undo')).to_be_focused()
+    for scope in ['archive','all','starred','inbox']:
+        destination='starred' if scope=='starred' else 'inbox'
+        p.press(f'[data-scope={scope}]','Enter')
+        check_dock(destination)
+        selected=p.locator('#scopes [aria-current=page]')
+        expect(selected).to_have_attribute('data-scope',scope)
+        expect(selected).to_be_visible()
+        if scope!='inbox': shot('mobile-dock-'+scope)
+        result=p.locator('.result').first
+        result.press('Enter')
+        expect(p.locator('#edit')).to_be_focused()
+        check_dock(destination)
+        if scope=='archive':
+            p.set_viewport_size({'width':960,'height':844})
+            expect(p.locator('.dock')).to_be_hidden()
+            expect(p.locator('#views [aria-current=page]')).to_have_attribute('data-view',scope)
+            p.set_viewport_size({'width':390,'height':844})
+            check_dock(destination)
+        p.tap('#back')
+        expect(result).to_be_focused()
+        expect(selected).to_have_attribute('data-scope',scope)
+        check_dock(destination)
+
+    p.tap('.dock [data-view=quick]')
+    recent=p.locator('.result').last
+    recent.tap()
+    expect(p.locator('#back')).to_have_text('Recent')
+    check_dock('quick')
+    shot('mobile-dock-recent')
+    p.set_viewport_size({'width':960,'height':844})
+    expect(p.locator('.dock')).to_be_hidden()
+    expect(p.locator('#views [aria-current=page]')).to_have_attribute('data-view','inbox')
+    p.set_viewport_size({'width':959,'height':844})
+    check_dock('quick')
+    p.go_back()
+    expect(recent).to_be_focused()
+    check_dock('quick')
+    p.go_forward()
+    expect(p.locator('#edit')).to_be_focused()
+    check_dock('quick')
+    p.tap('#back')
+    expect(recent).to_be_focused()
+    check_dock('quick')
+    ctx.close()
+    print('Offline phone dock, scope and reader history OK')
+
     # Another tab can move a saved history target beyond the last loaded row.
     for mobile in [False,True]:
         ctx=profile(mobile)
