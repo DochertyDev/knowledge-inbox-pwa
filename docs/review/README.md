@@ -4,6 +4,7 @@ Chromium screenshots use synthetic links, notes and files in isolated profiles. 
 
 ## Desktop · 1366 × 850
 
+![Title, note, body and filename results](desktop-passages.png)
 ![Inbox and reader](desktop-inbox.png)
 ![Quick Save](desktop-quick.png)
 ![Duplicate link warning over a Quick Save draft](duplicate-desktop.png)
@@ -12,6 +13,7 @@ Chromium screenshots use synthetic links, notes and files in isolated profiles. 
 
 ## Mobile · 390 × 844
 
+![Dark Gallery with matching passages and body previews](mobile-passages.png)
 ![Duplicate link warning on mobile](duplicate-mobile.png)
 
 | Quick Save | Inbox | Reader |

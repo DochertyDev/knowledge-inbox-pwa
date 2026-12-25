@@ -1841,7 +1841,8 @@ main#main {padding:20px 18px calc(100px + env(safe-area-inset-bottom));max-width
 #list .snippet svg { width:13px; height:13px }
 #list .snippet .badge { display:none }
 #list .quote { display:none }
-#list mark { color:inherit; background:color-mix(in srgb,var(--accent) 22%,transparent) }
+#list mark { color:var(--ink); background:light-dark(#ffe49b,#735320); border-radius:2px }
+#list[data-layout=compact] .excerpt { -webkit-line-clamp:1 }
 #list .row > .star { display:grid; place-items:center; width:36px; height:40px; padding:0; margin:0; align-self:center; position:relative }
 #list[data-layout=compact] .result { padding:10px 0; gap:8px }
 #list[data-layout=compact] .type-icon { width:36px; height:36px }
