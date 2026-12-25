@@ -120,6 +120,93 @@ with sync_playwright() as playwright:
         p=page(ctx)
         offline()
         device='mobile' if mobile else 'desktop'
+        ctx.grant_permissions(['clipboard-read','clipboard-write'])
+        prose=('See (https://example.org/tides_(spring)), then check the tide tables.\n\n'
+               + 'Allow an hour to follow the coastal path past the lighthouse. Look for the stone steps to the beach just beyond the last gate.\n\n'
+               + 'At low tide, the old causeway leads out to a small island. From this side of the bay '
+               + 'you can see the line of pale stones disappearing into the water.\n\n'
+               + 'Beyond the headland the trail turns inland through a stand of wind-bent pines. '
+               + 'Look for the remains of a stone wall just before the cattle gate. '
+               + 'The wall marks the edge of the former lighthouse garden.\n\n'
+               + 'There are two routes back. The shorter one cuts across the fields, '
+               + 'while the longer route passes the ruins of the old signal station. '
+               + 'Take the upper path for a view across the bay.\n\n'
+               + 'From the lookout, follow the blue markers down to the wooden footbridge. '
+               + 'Cross the stream and turn left at the fork.'
+               + '\nMap at HTTP://example.net/route?q=a&day=2#north!\n'
+               + 'Watch for nesting birds along the cliffs. The path narrows after the bridge, '
+               + 'then opens into a meadow of sea thrift and wild thyme.\n\n'
+               + 'Follow the waymarks back to the harbour. Stop at the stone bench above the pier '
+               + 'to sketch the fishing boats before the afternoon light fades.\n\n'
+               + 'The ferry landing is a good place to pause for lunch. A small path runs beside '
+               + 'the boat sheds and leads back to the village green. The bakery is across the square.\n\n'
+               + 'On the next visit, bring a wider lens and compare the view from the breakwater '
+               + 'with the sketch from the bench. Look for the narrow inlet behind the harbour wall.\n\n'
+               + 'Field reference: ' + 'x'*1500+'\n<img src="x">')
+        if not mobile: p.click('#compose')
+        p.click('#toggle-note')
+        p.fill('#note','Pack binoculars and a paper map.')
+        add('Walking the headland',prose)
+        p.locator('.result').first.click()
+        body=p.locator('#item-original')
+        toggle=p.locator('#show-more')
+        links=body.locator('a')
+        expect(toggle).to_have_text('Show more')
+        expect(toggle).to_be_visible()
+        expect(toggle).to_have_attribute('aria-controls','item-original')
+        expect(toggle).to_have_attribute('aria-expanded','false')
+        expect(p.locator('#open-link')).to_be_hidden()
+        expect(p.locator('#copy')).to_have_accessible_name('Copy text')
+        expect(p.locator('#annotation')).to_be_in_viewport()
+        assert body.text_content()==prose
+        expect(body.locator('img')).to_have_count(0)
+        expect(links).to_have_text(['https://example.org/tides_(spring)','HTTP://example.net/route?q=a&day=2#north'])
+        expect(links.last).to_have_attribute('href','http://example.net/route?q=a&day=2#north')
+        expect(links.last).to_have_attribute('target','_blank')
+        expect(links.last).to_have_attribute('rel','noopener noreferrer')
+        shot(device+'-reading')
+        p.click('#copy')
+        assert p.evaluate('navigator.clipboard.readText()')==prose
+        toggle.press('Enter')
+        expect(toggle).to_have_text('Show less')
+        assert body.evaluate('e=>e.scrollHeight===e.clientHeight')
+        toggle.press('Space')
+        expect(toggle).to_have_attribute('aria-expanded','false')
+        p.keyboard.press('Tab')
+        expect(links.first).to_be_focused()
+        expect(toggle).to_have_attribute('aria-expanded','false')
+        p.keyboard.press('Tab')
+        expect(links.last).to_be_focused()
+        expect(links.last).to_be_in_viewport()
+        expect(toggle).to_have_attribute('aria-expanded','true')
+        shot(device+'-reading-expanded')
+        ctx.close()
+
+    ctx=profile()
+    p=page(ctx)
+    offline()
+    mobile=False
+    add('Boundaries', ' '.join([
+        'javascript:https://bad.test', 'ftp://bad.test', 'data:text/plain,https://bad.test',
+        'xhttps://bad.test', 'https://user:password@bad.test', 'https://@bad.test',
+        'https://!!!.test', 'https://bad.test"@other.test', 'https://a,b',
+        'https:///bad.test', 'https://bad..test', 'http://bad.test:65536',
+        r'https://bad.test\\path', 'http://[broken', 'https://bad.test/%zz',
+        '“https://example.org/a(b).”', '[http://[::1]:8080/path];',
+        'https://example.org/a%20b?!', 'https://example.org/end'+')'*20000]))
+    p.locator('.result').first.click()
+    expect(p.locator('#item-original a')).to_have_text([
+        'https://example.org/a(b)','http://[::1]:8080/path',
+        'https://example.org/a%20b','https://example.org/end'])
+    ctx.close()
+    assert not external and not errors,(external,errors)
+    print('Offline prose links, full copy and keyboard disclosure OK')
+
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        device='mobile' if mobile else 'desktop'
         for trigger,name,initial,close in [
             ('#settings','Appearance','#theme','#appearance .primary'),
             ('#draft-icon','Capture artwork','#dismiss-art','#dismiss-art')
@@ -1856,6 +1943,8 @@ with sync_playwright() as playwright:
         p.fill('#search','shorebirds')
         p.click('.result')
         assert download('#files button')==b'High tide at six.'
+        expect(p.locator('#copy')).to_have_accessible_name('Copy link')
+        expect(p.locator('#show-more')).to_be_hidden()
         expect(p.locator('#open-link')).to_have_attribute('href','https://example.org/shorebirds')
         p.click('.dock [data-view=inbox]' if mobile else '#views [data-view=inbox]')
         expect(p.locator('.result')).to_have_count(1)

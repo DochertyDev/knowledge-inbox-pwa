@@ -1,5 +1,5 @@
 import {node,icon,stamp,resultTitle,passage} from './ui.js'
-import {webLink} from './share.js'
+import {webLink,readerLink,proseLinks} from './share.js'
 import * as db from './store.js'
 
 const $ = id => document.getElementById(id)
@@ -787,6 +787,47 @@ function download(blob,name) {
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
+function renderProse(container,text) {
+  const content = document.createDocumentFragment()
+  let offset = 0
+  for (const {start,raw,url} of proseLinks(text)) {
+    const link = node('a',raw)
+    link.href = url.href
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    content.append(text.slice(offset,start),link)
+    offset = start + raw.length
+  }
+  content.append(text.slice(offset))
+  container.replaceChildren(content)
+}
+
+const body = $('item-original')
+const disclosure = $('show-more')
+function expandBody(expanded) {
+  body.classList.toggle('collapsed',!expanded)
+  disclosure.setAttribute('aria-expanded',String(expanded))
+  disclosure.textContent = expanded ? 'Show less' : 'Show more'
+}
+disclosure.onclick = ()=>expandBody(body.classList.contains('collapsed'))
+function revealLink(link) {
+  if (body.classList.contains('collapsed') &&
+      link.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom) {
+    expandBody(true)
+    link.scrollIntoView({block:'center'})
+  }
+}
+body.addEventListener('focusin',event=>revealLink(event.target))
+function measureBody() {
+  if (!body.clientHeight) return
+  const style = getComputedStyle(body)
+  const limit = parseFloat(style.lineHeight) * Number(style.getPropertyValue('--preview-lines'))
+  disclosure.hidden = body.scrollHeight <= Math.ceil(limit)
+  if (body.contains(document.activeElement)) revealLink(document.activeElement)
+}
+new ResizeObserver(measureBody).observe(body)
+
+let readingId
 function detail(r) {
   $('item-cover').replaceChildren(cover(r))
   $('item-category').replaceChildren(...(r.categories || []).map(name=>{
@@ -801,14 +842,23 @@ function detail(r) {
   $('move').setAttribute('aria-label',$('move').title)
   $('item-star').setAttribute('aria-pressed',!!r.starred)
   $('annotation').parentElement.hidden=!r.note?.trim()
-  const url = webLink(r.original)
+  const url = readerLink(r.original.trim())
   $('item-original').classList.toggle('url',!!url)
 
   $('date').replaceChildren(stamp(r.created,true))
   $('item-title').textContent = db.displayTitle(r) || url?.hostname || 'Note'
   $('copy').hidden = !r.original.trim()
-  $('item-original').textContent = r.original
-  $('annotation').textContent = r.note
+  $('copy-label').textContent = url ? 'Copy link' : 'Copy text'
+  if (readingId !== r.id || body.textContent !== r.original) {
+    readingId = r.id
+    disclosure.hidden = true
+    expandBody(false)
+    if (url) body.textContent = r.original
+    else renderProse(body,r.original)
+    // A replacement can have the same clipped dimensions as its predecessor.
+    measureBody()
+  }
+  renderProse($('annotation'),r.note || '')
   $('open-link').hidden = !url
   $('open-link').removeAttribute('href')
   if (url) $('open-link').href = url.href

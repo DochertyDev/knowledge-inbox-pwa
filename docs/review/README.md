@@ -4,6 +4,8 @@ Chromium screenshots use synthetic links, notes and files in isolated profiles. 
 
 ## Desktop · 1366 × 850
 
+![Six-line preview with a personal note](desktop-reading.png)
+![Expanded text with keyboard focus on a link below the preview](desktop-reading-expanded.png)
 ![Quick Save with multiple categories and suggestions](categories-desktop.png)
 ![Compact results after selecting a reader category](filtered-desktop.png)
 
@@ -17,6 +19,8 @@ Chromium screenshots use synthetic links, notes and files in isolated profiles. 
 
 ## Mobile · 390 × 844
 
+![Six-line preview with a personal note](mobile-reading.png)
+![Expanded text with keyboard focus on a link below the preview](mobile-reading-expanded.png)
 ![Quick Save with multiple categories and suggestions](categories-mobile.png)
 ![Compact results after selecting a reader category](filtered-mobile.png)
 
