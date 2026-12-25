@@ -104,6 +104,114 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # On desktop the list stays interactive beside an unsaved edit.
+    ctx=profile()
+    p=page(ctx)
+    offline()
+    p.evaluate("""async()=>{
+      const db=await import('./store.js')
+      for (const title of ['Bay south','Bay west','Bay north']) {
+        await new Promise(resolve=>setTimeout(resolve,10))
+        await db.save({title,original:'Field notes',starred:true},[])
+      }
+    }""")
+    offline()
+    p.click('#views [data-view=starred]')
+    links=p.locator('#list .result')
+    stars=p.locator('#list .star')
+    links.nth(1).click()
+    p.click('#edit')
+    p.fill('#title','Unsaved west')
+    expect(stars.nth(1)).to_be_disabled()
+    links.first.focus()
+    p.keyboard.press('Tab')
+    p.keyboard.press('Space')
+    expect(links).to_have_count(2)
+    expect(p.locator('#list .result:focus-visible')).to_contain_text('Bay west')
+    expect(stars.first).to_be_disabled()
+    p.keyboard.press('Tab')
+    expect(links.last).to_be_focused()
+    p.keyboard.press('Shift+Tab')
+    expect(links.first).to_be_focused()
+    expect(p.locator('#title')).to_have_value('Unsaved west')
+
+    # Filtering out the edited row can leave no neighbour at all.
+    p.fill('#search','south')
+    links.first.focus()
+    p.keyboard.press('Tab')
+    p.keyboard.press('Enter')
+    expect(p.locator('#empty button')).to_be_focused()
+    expect(p.locator('#empty button')).to_have_text('Clear filters')
+    expect(p.locator('#title')).to_have_value('Unsaved west')
+    p.fill('#search','')
+    expect(stars.first).to_be_disabled()
+    expect(links.first).to_contain_text('Bay west')
+    expect(p.locator('#title')).to_have_value('Unsaved west')
+    ctx.close()
+    print('Offline Starred focus beside an unsaved edit OK')
+
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          for (const title of ['Bay south','Meadow','Bay west','Bay north']) {
+            await new Promise(resolve=>setTimeout(resolve,10))
+            await db.save({title,original:'Field notes',starred:title!=='Bay north'},[])
+          }
+        }""")
+        offline()
+        nav='.dock' if mobile else '#views'
+        p.click(nav+' [data-view=inbox]')
+        links=p.locator('#list .result')
+        stars=p.locator('#list .star')
+        links.first.focus()
+        p.keyboard.press('Tab')
+        for key,pressed in [('Space','true'),('Space','false'),('Enter','true'),('Enter','false'),('Space','true')]:
+            p.keyboard.press(key)
+            expect(stars.first).to_have_attribute('aria-pressed',pressed)
+            expect(p.locator('#list .star:focus-visible')).to_have_accessible_name('Star Bay north')
+        shot(('mobile' if mobile else 'desktop')+'-star-focus')
+        p.keyboard.press('Tab')
+        expect(links.nth(1)).to_be_focused()
+        p.keyboard.press('Shift+Tab')
+        expect(stars.first).to_be_focused()
+        p.keyboard.press('Shift+Tab')
+        expect(links.first).to_be_focused()
+
+        p.click(nav+' [data-view=starred]')
+        p.fill('#search','Bay')
+        links.nth(1).focus()
+        p.keyboard.press('Tab')
+        for name in ['Bay south','Bay north']:
+            p.keyboard.press('Space')
+            expect(p.locator('#list .star:focus-visible')).to_have_accessible_name('Star '+name)
+        p.keyboard.press('Enter')
+        expect(p.locator('#empty button')).to_be_focused()
+        expect(p.locator('#empty button')).to_have_text('Clear filters')
+        p.keyboard.press('Enter')
+        links.first.focus()
+        p.keyboard.press('Tab')
+        p.keyboard.press('Space')
+        expect(p.locator('#empty button')).to_be_focused()
+        expect(p.locator('#empty button')).to_have_text('View inbox')
+
+        # A conflicting write must leave the focused control and its state intact.
+        p.keyboard.press('Enter')
+        links.first.focus()
+        p.keyboard.press('Tab')
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.toggle((await db.list())[0],'starred')
+        }""")
+        p.keyboard.press('Space')
+        expect(p.locator('#notice')).to_contain_text('Capture changed elsewhere')
+        expect(stars.first).to_be_focused()
+        expect(stars.first).to_have_attribute('aria-pressed','false')
+        ctx.close()
+        print('Offline row star focus, filtered removal and conflict OK',mobile)
+
     for mobile in [False,True]:
         device='mobile' if mobile else 'desktop'
         ctx=profile(mobile)
