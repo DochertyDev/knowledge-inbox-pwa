@@ -147,11 +147,13 @@ export function toggle(previous,field) {
   return replace(previous,{...previous,[field]:!previous[field],revision:crypto.randomUUID()})
 }
 
+export class SelectionConflict extends Error {}
+
 // One transaction for the whole selection. Even a late conflict rolls back
 // earlier writes. Keep blobs and metadata intact and skip unchanged records.
 export function organize(selection,action,name) {
   check(['archive','restore','add','remove'].includes(action))
-  const changed = new Map()
+  const patches = new Map()
   for (const row of selection) {
     let patch
     if (action==='archive' || action==='restore') {
@@ -166,16 +168,20 @@ export function organize(selection,action,name) {
         throw Error('A capture already has 20 categories.')
       patch = {categories:action==='add' ? [...categories,name] : categories.filter(n=>n!==name)}
     }
-    changed.set(row.id,{...row,...patch,revision:crypto.randomUUID()})
+    patches.set(row.id,{...patch,revision:crypto.randomUUID()})
   }
   return transaction('readwrite',(store,done,abort)=>{
+    const changed = new Map()
     for (const row of selection) {
       const read = store.get(row.id)
       read.onsuccess = ()=>{
-        if (!read.result || row.revision!==read.result.revision)
-          return abort(Error('Capture changed elsewhere. Reload to see the latest copy.'))
-        if (!changed.has(row.id)) return
-        try { store.put(changed.get(row.id)) }
+        const stored = read.result
+        if (!stored || row.revision!==stored.revision || !!stored.archived!==!!row.archived)
+          return abort(new SelectionConflict('Capture changed elsewhere. Reload to see the latest copy.'))
+        if (!patches.has(row.id)) return
+        const updated = {...stored,...patches.get(row.id)}
+        changed.set(row.id,updated)
+        try { store.put(updated) }
         catch (error) { abort(error) }
       }
     }

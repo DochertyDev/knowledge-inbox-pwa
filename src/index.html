@@ -127,6 +127,12 @@
 <div id="facets" hidden><select id="type" aria-label="Filter by type"><option value="">All types</option><option value="link">Links</option><option value="text">Text</option><option value="file">With files</option><option value="note">With note</option></select><select id="category-choice" aria-label="Filter by category"><option value="">All categories</option></select></div>
 <div class="list-control"><span id="ready-home"><small id="ready" role="status">Preparing offline access…</small></span><span id="total"></span><button id="select-results" hidden>Select</button></div></div>
 <div id="recent" hidden><span>Recent</span></div>
+<div id="move-feedback" hidden>
+  <span id="move-status" role="status"></span>
+  <button id="undo" aria-describedby="move-status undo-error">Undo</button>
+  <button id="dismiss-undo" aria-label="Dismiss undo"><svg aria-hidden="true"><use href="#X"></use></svg></button>
+  <span id="undo-error" role="alert"></span>
+</div>
 <section id="batch" aria-label="Organize captures" hidden>
   <div><strong id="selected-count" role="status"></strong><button id="select-visible">Select visible</button><button id="cancel-batch">Cancel</button></div>
   <div><button id="batch-archive">Archive</button><button id="batch-restore">Restore</button><button id="categorize" aria-expanded="false" aria-controls="batch-form">Category</button></div>

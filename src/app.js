@@ -245,6 +245,7 @@ function layout() {
   const recent = !wide.matches && panel==='quick' && !editing
   $('browse').hidden = !wide.matches && panel!=='browse' && !recent
   $('library-head').hidden = recent
+  $('move-feedback').hidden = !!editing || !$('move-status').textContent
   $('recent').hidden = !recent
   $('quick').hidden = panel!=='quick' && !(wide.matches && panel==='browse' && !current && !quickDismissed)
   $('detail').hidden = !current || panel==='quick' || (!wide.matches && panel!=='detail')
@@ -370,6 +371,71 @@ $('categorize').onclick = ()=>{
   if (!form.hidden) $('batch-category').focus()
 }
 $('batch-category').oninput = updateSelection
+function applyChanges(changed) {
+  rows = rows.map(r=>changed.get(r.id) || r)
+  if (panel==='detail' && changed.has(current.id)) {
+    current = changed.get(current.id)
+    detail(current)
+  }
+}
+
+// Only the latest committed move is reversible. Keep revision tokens, never
+// snapshots of content or attachments. A mixed selection skips unchanged rows.
+let lastMove
+function offerUndo(moved) {
+  lastMove = moved.map(({id,revision,archived})=>({id,revision,archived}))
+  $('undo-error').textContent = ''
+  $('undo').hidden = $('move-feedback').hidden = false
+  const subject = moved.length===1 ? '1 capture' : moved.length+' captures'
+  $('move-status').textContent = subject+(moved[0].archived?' archived':' moved to inbox')
+  // Preserve the next Recent link when returning from its reader.
+  if ($('recent').hidden || !document.activeElement.matches('a.result')) $('undo').focus()
+}
+function closeUndo(id) {
+  lastMove = null
+  $('move-status').textContent = ''
+  $('undo-error').textContent = ''
+  $('move-feedback').hidden = true
+  const links = [...$('list').querySelectorAll('a.result')]
+  const target = links.find(link=>link.rowId===id) || links[0] ||
+    $('list').querySelector('input') || ($('quick').hidden ? $('search') : $('original'))
+  target.focus()
+}
+$('dismiss-undo').onclick = ()=>{ if (!busy) closeUndo() }
+$('undo').onclick = async()=>{
+  if (busy || !lastMove || editing) return
+  const [first] = lastMove
+  busy = $('main').inert = $('backups').disabled = true
+  $('undo-error').textContent = ''
+  let changed
+  try {
+    changed = await db.organize(lastMove,first.archived?'restore':'archive')
+  } catch (err) {
+    if (err instanceof db.SelectionConflict) {
+      lastMove = null
+      $('undo').hidden = true
+      $('undo-error').textContent = 'Cannot undo. A capture changed or was deleted. Nothing reversed.'
+      try {
+        rows = await db.list()
+        current = rows.find(r=>r.id===current?.id)
+        if (panel==='detail' && current) detail(current)
+        if (panel==='detail' && !current) panel='browse'
+        render()
+      } catch { $('undo-error').textContent += ' Reload to refresh.' }
+    } else {
+      $('undo-error').textContent = 'Undo failed. '+message(err)+' Retry with Undo.'
+    }
+  } finally {
+    busy = $('main').inert = $('backups').disabled = false
+  }
+  if (!changed) return $(lastMove?'undo':'dismiss-undo').focus()
+  applyChanges(changed)
+  if (panel==='browse' && changed.size===1) current = changed.get(first.id)
+  render()
+  closeUndo(first.id)
+  notify(first.archived?'Archive undone':'Restore undone')
+}
+
 for (const action of ['archive','restore','add','remove']) {
   $('batch-'+action).onclick = async()=>{
     if (busy || !selectedIds?.size) return
@@ -384,13 +450,10 @@ for (const action of ['archive','restore','add','remove']) {
       busy = $('main').inert = $('backups').disabled = false
     }
     if (!changed) return $('cancel-batch').focus()
-    rows = rows.map(r=>changed.get(r.id) || r)
-    if (panel==='detail' && changed.has(current.id)) {
-      current = changed.get(current.id)
-      detail(current)
-    }
+    applyChanges(changed)
     clearSelection()
     render()
+    if (changed.size && (action==='archive' || action==='restore')) return offerUndo([...changed.values()])
     notify(changed.size+(changed.size===1?' capture updated':' captures updated'))
     const target = $('select-results').hidden ? ($('recent').hidden?'search':'original') : 'select-results'
     $(target).focus()
@@ -502,7 +565,7 @@ async function toggle(r,field) {
     const index = focusedId ? visible.findIndex(row=>row.id===focusedId) : -1
     if (field==='archived' || (current?.id===r.id && view==='starred' && origin?.panel!=='quick' && !changed.starred)) {
       returnToList(listDestination(focusedId ? undefined : r.id))
-      if (field==='archived') notify(changed.archived?'Archived':'Moved to inbox')
+      if (field==='archived') offerUndo([changed])
     } else {
       if (current?.id===r.id) {
         current=changed

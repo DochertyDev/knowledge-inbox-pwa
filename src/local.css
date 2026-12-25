@@ -126,3 +126,13 @@
 #load-state:has(#retry:not([hidden])) {border-top:1px solid var(--line); padding-block:1.25rem}
 #load-status strong {display:block; font:1.4rem Georgia,serif; color:var(--ink); margin-bottom:.5rem}
 #retry {margin-top:1rem; min-height:44px}
+
+#move-feedback {
+  display:flex; align-items:center; flex-wrap:wrap; margin-block:6px;
+  padding:4px 6px 4px 14px; border-radius:12px; background:var(--tint);
+  font-size:.875rem; font-weight:600;
+}
+#move-status {flex:1 1 7rem}
+#move-feedback button {color:var(--accent); padding:8px; min-width:44px; min-height:44px; font-weight:700}
+#move-feedback #undo {background:var(--btn); color:white; border-radius:9px; padding-inline:14px}
+#undo-error:not(:empty) {width:100%; color:var(--red); padding:4px 8px 8px 0; overflow-wrap:anywhere}
