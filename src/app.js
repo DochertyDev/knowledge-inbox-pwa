@@ -65,14 +65,42 @@ function artwork(index) {
   svg.classList.add('scene')
   return svg
 }
+// Editors keep the original metadata objects alongside newly chosen Files.
+// Match by identity so removing one of two same-named files keeps the right bytes.
+const pendingReads = new WeakMap()
+async function attachment(row,file) {
+  if (file instanceof File) return file
+  // Share simultaneous reads (e.g. saving several retained files), without
+  // caching blobs on search results or reusing them after a revision change.
+  if (!row.blobs && !pendingReads.has(row)) {
+    pendingReads.set(row,db.readCapture(row.id).finally(()=>pendingReads.delete(row)))
+  }
+  const saved = row.blobs ? row : await pendingReads.get(row)
+  if (!saved || saved.revision!==row.revision)
+    throw Error('Capture changed elsewhere. Reload to see the latest copy.')
+  const blob = saved.blobs[row.files.indexOf(file)]
+  if (!(blob instanceof Blob)) throw Error('Unable to open file.')
+  return new File([blob],file.name,{type:file.type})
+}
+
+const isImage = file=>/^image\/(png|jpeg|gif|webp|avif|bmp)$/i.test(file.type)
+const thumbnails = new IntersectionObserver(entries=>{
+  for (const {target,isIntersecting} of entries) if (isIntersecting) {
+    thumbnails.unobserve(target)
+    preview(target,target.capture)
+  }
+})
+
 // Each render owns its fallback node. A late decode can only replace that node.
-async function preview(fallback, files, blobs) {
-  for (const [i,file] of files.entries()) {
+async function preview(fallback,row) {
+  for (const file of row.files) {
     if (!fallback.isConnected) return
-    const blob = blobs[i]
-    if (!(blob instanceof Blob) || !/^image\/(png|jpeg|gif|webp|avif|bmp)$/i.test(file.type)) continue
-    // TAR parts have no MIME type. Retype a view without changing download bytes.
-    const url = URL.createObjectURL(blob.slice(0,blob.size,file.type))
+    if (!isImage(file)) continue
+    let blob
+    try { blob = await attachment(row.source || row,file) }
+    catch { continue }
+    if (!fallback.isConnected) return
+    const url = URL.createObjectURL(blob)
     try {
       const image = new Image()
       image.alt = ''
@@ -87,9 +115,15 @@ async function preview(fallback, files, blobs) {
     }
   }
 }
-function cover({scene,id='',files,blobs}) {
+function cover(row,lazy=false) {
+  const {scene,id='',files} = row
   const fallback = artwork(scene ?? [...id].reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%scenes.length)
-  if (scene == null && files.length) queueMicrotask(()=>preview(fallback,files,blobs))
+  if (scene == null && files.some(isImage)) {
+    if (lazy) {
+      fallback.capture = row
+      thumbnails.observe(fallback)
+    } else queueMicrotask(()=>preview(fallback,row))
+  }
   return fallback
 }
 // Existing records (including bulk-added names containing commas) are atomic.
@@ -334,7 +368,7 @@ function updateSave() {
   $('save').disabled = !loaded || missing.length>0 || !db.hasContent($('original').value,files)
 }
 function paintDraft() {
-  $('draft-icon').replaceChildren(cover({scene,id:editing?.id,files,blobs:files}))
+  $('draft-icon').replaceChildren(cover({scene,id:editing?.id,files:files.slice(),source:editing}))
   $('favorite').setAttribute('aria-pressed',starred)
   paintOriginal()
 }
@@ -426,7 +460,10 @@ function filtered() {
 }
 // These controls change the visible list without pushing a history entry.
 // Even clearing a control back to its default supersedes the saved snapshot.
+const batchSize = 50
+let limit = batchSize, results = []
 function listChanged() {
+  limit = batchSize
   pendingNavigation = null
   render()
 }
@@ -651,18 +688,36 @@ function render() {
     action.textContent = limited ? 'Clear filters' : view==='inbox' ? 'Quick Save' : 'View inbox'
     action.onclick = limited ? clearResults : ()=>navigate(view==='inbox'?'quick':'browse',null,'inbox')
   }
-  visible = found
+  results = found
+  visible = found.slice(0,limit)
   if (selectedIds) {
-    selectedIds = new Set(found.filter(r=>selectedIds.has(r.id)).map(r=>r.id))
+    selectedIds = new Set(visible.filter(r=>selectedIds.has(r.id)).map(r=>r.id))
     if (!found.length || $('browse').hidden) clearSelection()
   }
   const start = $('select-results')
   const parent = recent ? $('recent') : $('total').parentElement
   if (start.parentElement!==parent) parent.append(start)
   updateSelection()
+  thumbnails.disconnect()
   $('list').replaceChildren()
+  appendResults(visible)
+}
+const moreResults = $('load-more')
+moreResults.onclick = ()=>{
+  if (moreResults.hidden) return
+  const start = visible.length
+  limit += batchSize
+  visible = results.slice(0,limit)
+  appendResults(visible.slice(start))
+  updateSelection()
+  $('list').children[start].querySelector(selectedIds?'input':'.result').focus()
+}
+function appendResults(batch) {
+  moreResults.hidden = visible.length===results.length
+  moreResults.textContent = 'Load more · '+visible.length+' of '+results.length+' shown'
+  const recent = !$('recent').hidden
   const query = recent ? '' : $('search').value.trim().toLowerCase()
-  for (const r of found) {
+  for (const r of batch) {
     const row = node('div',null,'row')
     const result = node(selectedIds?'label':'a',null,'result')
     if (selectedIds) {
@@ -684,7 +739,7 @@ function render() {
     }
     const url = webLink(r.original)
     const mark = node('span',null,'type-icon '+(url?'link':'text'))
-    mark.append(cover(r))
+    mark.append(cover(r,true))
     const copy = node('span',null,'row-copy')
     const snippet = node('span',null,'snippet')
     snippet.append(node('span',url ? url.host.replace(/^www\./,'') : r.original.trim() ? 'Note' : 'File','truncate'),stamp(r.created))
@@ -773,7 +828,8 @@ $('category-choice').onchange = ()=>filterCategory($('category-choice').value)
 $('expand-filters').onclick = ()=>{
   $('facets').hidden=!$('facets').hidden
   $('expand-filters').setAttribute('aria-expanded',!$('facets').hidden)
-  listChanged()
+  pendingNavigation = null
+  render()
 }
 async function refresh() {
   rows = await db.list()
@@ -866,10 +922,13 @@ function detail(r) {
 }
 function renderFiles(r,container) {
   container.replaceChildren()
-  r.files.forEach((f,i)=>{
+  r.files.forEach(f=>{
     const button = node('button',null,'secondary')
     button.append(icon('Download'),node('span',f.name,'truncate'))
-    button.onclick = ()=>download(r.blobs[i].slice(0,f.size,'application/octet-stream'),f.name)
+    button.onclick = async ()=>{
+      try { download((await attachment(r,f)).slice(0,f.size,'application/octet-stream'),f.name) }
+      catch (error) { notify(message(error),true) }
+    }
     container.append(button)
     if (/\.txt$/i.test(f.name) && f.size <= 256*1024) {
       const viewer = node('details')
@@ -878,7 +937,7 @@ function renderFiles(r,container) {
         if (!viewer.open || viewer.childElementCount>1) return
         const content = node('pre','Opening…')
         viewer.append(content)
-        try { content.textContent = await r.blobs[i].text() }
+        try { content.textContent = await (await attachment(r,f)).text() }
         catch { content.textContent = 'Unable to open file.' }
       }
       container.append(viewer)
@@ -903,7 +962,7 @@ function reset(r) {
   editing = r
   $('capture').reset()
   for (const key of ['title','original','note']) $(key).value = r?.[key] || ''
-  files = r ? r.files.map((f,i)=>new File([r.blobs[i]],f.name,{type:f.type})) : []
+  files = r ? r.files.slice() : []
   editFiles=files.slice()
   scene=r?.scene ?? null
   starred=!!r?.starred
@@ -955,7 +1014,7 @@ history.scrollRestoration = 'manual'
 history.replaceState(entry,'')
 
 function snapshot(focus) {
-  return {panel,view,quickDismissed,category,query:$('search').value,type:$('type').value,
+  return {panel,view,limit,quickDismissed,category,query:$('search').value,type:$('type').value,
     notes:$('note-choice').value,days:$('date-choice').value,
     sort:$('sort-picker').value,collapsed:$('facets').hidden,
     selected:current?.id,edit:editing?.id,focus,
@@ -990,6 +1049,7 @@ function restoreEntry(state) {
   origin = state.origin
   panel = state.panel
   quickDismissed = !!state.quickDismissed
+  limit = state.limit || batchSize
   view = state.view
   category = state.category
   $('search').value = state.query
@@ -1087,6 +1147,7 @@ function navigate(next,r,scope,{replace=false,dismissQuick=false,filter}={}) {
   current = next === 'detail' ? r : null
   reset(next === 'quick' ? r : null)
   if (current) detail(r)
+  if (scope || filter) limit = batchSize
   if (scope) {view=scope; clearFilters()}
   if (filter) category = filter
   render()
@@ -1142,12 +1203,18 @@ document.addEventListener('keydown',e=>{
       else links[e.key==='ArrowDown' ? 0 : links.length-1].focus()
       return
     }
+    if (e.target===moreResults && ['ArrowUp','Escape'].includes(e.key)) {
+      e.preventDefault()
+      const target = e.key==='ArrowUp' ? $('list').lastElementChild.querySelector('a.result') : search
+      target.focus()
+      return
+    }
     if (e.target.matches('#list a.result') && ['ArrowDown','ArrowUp','Escape'].includes(e.key)) {
       e.preventDefault()
       const row = e.target.parentElement
       const next = e.key==='ArrowDown' ? row.nextElementSibling :
         e.key==='ArrowUp' ? row.previousElementSibling : null
-      const target = next?.querySelector('a.result') || search
+      const target = next?.querySelector('a.result') || (e.key==='ArrowDown' && !moreResults.hidden ? moreResults : search)
       target.focus()
       return
     }
@@ -1304,7 +1371,10 @@ function submitCapture(confirmedLink) {
     return
   }
   const fields={original,title:$('title').value.trim(),note:$('note').value,categories,starred,scene}
-  commit(()=>db.save(fields,files,editing,confirmedLink),'Saved on this device',editing)
+  commit(async()=>{
+    const savedFiles = await Promise.all(files.map(f=>attachment(editing,f)))
+    return db.save(fields,savedFiles,editing,confirmedLink)
+  },'Saved on this device',editing)
 }
 $('delete').onclick = ()=>{
   const selected = current

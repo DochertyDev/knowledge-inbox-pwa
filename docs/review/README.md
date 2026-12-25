@@ -83,3 +83,10 @@ Two captures were archived from a filtered Starred list. The third was already a
 
 ![Desktop archive confirmation beside the reader](desktop-undo.png)
 ![Mobile archive confirmation above the list](mobile-undo.png)
+
+## Loading more results
+
+The inbox shows the first 50 of 859 matches. Pressing ↓ on the last result focuses Load more. Enter adds the next 50 and focuses the first new result.
+
+![Desktop list and reader with focus on Load more](desktop-load-more.png)
+![Load more above the phone dock](mobile-load-more.png)

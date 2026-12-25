@@ -9,10 +9,24 @@ let connection
 export function openDatabase() {
   if (connection) return connection
   const attempt = new Promise((resolve, reject) => {
-    const request = indexedDB.open(name, 2)
+    const request = indexedDB.open(name, 3)
     request.onupgradeneeded = ({oldVersion}) => {
       if (oldVersion < 1) request.result.createObjectStore('captures', {keyPath:'id'})
       if (oldVersion < 2) request.transaction.objectStore('captures').createIndex('created','created')
+      if (oldVersion < 3) {
+        // Move existing blobs atomically, one capture at a time. Keep the
+        // created index and revision tokens unchanged across the upgrade.
+        const attachments = request.result.createObjectStore('attachments')
+        const scan = request.transaction.objectStore('captures').openCursor()
+        scan.onsuccess = ()=>{
+          const cursor = scan.result
+          if (!cursor) return
+          const {blobs,...row} = cursor.value
+          if (blobs?.length) attachments.add(blobs,row.id)
+          cursor.update(row)
+          cursor.continue()
+        }
+      }
     }
     // A second open can queue behind a blocked upgrade without its own blocked event.
     let expired = false
@@ -53,7 +67,7 @@ export async function reopen() {
 async function transaction(mode, run) {
   const db = await openDatabase()
   return new Promise((resolve,reject) => {
-    const tx = db.transaction('captures',mode)
+    const tx = db.transaction(['captures','attachments'],mode)
     let result, failure
     tx.oncomplete = () => resolve(result)
     tx.onabort = () => reject(failure || tx.error || Error('Write interrupted. No changes made.'))
@@ -63,10 +77,34 @@ async function transaction(mode, run) {
   })
 }
 
-export function list() {
+function attachments(store) {
+  return store.transaction.objectStore('attachments')
+}
+
+// Keep metadata and bytes in the same transaction, including on restore.
+function writeCapture(store,{blobs,...row},insert=false) {
+  if (insert) store.add(row)
+  else store.put(row)
+  if (blobs.length) attachments(store).put(blobs,row.id)
+  else if (!insert) attachments(store).delete(row.id)
+}
+
+function withFiles(store,row,done) {
+  if (!row) return done()
+  if (!row.files.length) return done({...row,blobs:[]})
+  const read = attachments(store).get(row.id)
+  read.onsuccess = ()=>done({...row,blobs:read.result})
+}
+
+export function list(includeFiles=false) {
   return transaction('readonly',(store,done) => {
+    // Index order is (created, primary key), including timestamp ties.
     const request = store.index('created').getAll()
-    request.onsuccess = () => done(request.result.reverse())
+    request.onsuccess = ()=>{
+      const rows = request.result.reverse()
+      if (includeFiles) rows.forEach((row,i)=>withFiles(store,row,full=>rows[i]=full))
+      done(rows)
+    }
   })
 }
 
@@ -128,7 +166,7 @@ export class DuplicateLink extends Error {
 export function readCapture(id) {
   return transaction('readonly',(store,done)=>{
     const request = store.get(id)
-    request.onsuccess = ()=>done(request.result)
+    request.onsuccess = ()=>withFiles(store,request.result,done)
   })
 }
 
@@ -145,7 +183,7 @@ export async function save(fields,files,previous,confirmedLink) {
   // Serialize the check and insert across tabs. Never wait for user input
   // inside the transaction. Only an explicit retry for this URL skips it.
   return transaction('readwrite',(store,done,abort)=>{
-    function insert() { store.add(row); done(row) }
+    function insert() { writeCapture(store,row,true); done(row) }
     if (confirmedLink===link || !webLink(link)) return insert()
     const request = store.index('created').getAll()
     request.onsuccess = ()=>{
@@ -163,16 +201,22 @@ function replace(previous,row) {
     read.onsuccess = () => {
       if (!read.result || previous.revision !== read.result.revision)
         return abort(Error('Capture changed elsewhere. Reload to see the latest copy.'))
-      if (row) store.put(row)
-      else store.delete(previous.id)
-      done(row)
+      try {
+        if (!row) {
+          store.delete(previous.id)
+          attachments(store).delete(previous.id)
+        } else if (row.blobs) writeCapture(store,row)
+        else store.put(row)
+        done(row)
+      } catch (error) { abort(error) }
     }
   })
 }
 // A quick action keeps the original files and participates in revision checks.
 export function toggle(previous,field) {
   check(['starred','archived'].includes(field))
-  return replace(previous,{...previous,[field]:!previous[field],revision:crypto.randomUUID()})
+  const {blobs,...metadata} = previous
+  return replace(previous,{...metadata,[field]:!previous[field],revision:crypto.randomUUID()})
 }
 
 export class SelectionConflict extends Error {}
@@ -220,7 +264,7 @@ export function organize(selection,action,name) {
 export const remove = previous => replace(previous,null)
 
 export async function backup(full) {
-  const rows = await list()
+  const rows = await list(full)
   const captures = rows.map(({blobs,revision,...data})=>data)
   if (!full) {
     const json = new Blob([JSON.stringify({version:4,captures})], {type:'application/json'})
@@ -302,16 +346,16 @@ export async function restore(file) {
           }
           seen.add(row.id)
           if (!existing.has(row.id)) {
-            store.add(row)
+            writeCapture(store,row,true)
             stats.added++
           } else if (!row.files.length) stats.skipped++
           else {
             const read = store.get(row.id)
-            read.onsuccess = () => {
+            read.onsuccess = () => withFiles(store,read.result,local=>{
               try {
-                if (recover(read.result,row,stats)) store.put(read.result)
+                if (recover(local,row,stats)) writeCapture(store,local)
               } catch (error) { abort(error) }
-            }
+            })
           }
         }
         done(stats)
