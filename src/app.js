@@ -379,8 +379,11 @@ $('omit-files').onclick = ()=>{
 function updateSave() {
   $('save').disabled = !loaded || missing.length>0 || !db.hasContent($('original').value,files)
 }
+function draftCover(choice) {
+  return cover({scene:choice,id:editing?.id,files:files.slice(),source:editing})
+}
 function paintDraft() {
-  $('draft-icon').replaceChildren(cover({scene,id:editing?.id,files:files.slice(),source:editing}))
+  $('draft-icon').replaceChildren(draftCover(scene))
   $('favorite').setAttribute('aria-pressed',starred)
   paintOriginal()
 }
@@ -390,8 +393,16 @@ function paintOriginal() {
   $('preview').hidden = !url
   $('host').textContent = url?.host || ''
 }
+let pendingScene = null
 function chooseScene(index) {
-  scene = index
+  pendingScene = index
+  $('art-preview').replaceChildren(draftCover(index))
+  $('art-caption').textContent = 'Preview · ' + (scenes[index] ?? 'Automatic')
+  $('art-auto').setAttribute('aria-pressed',index===null)
+  Array.from($('art-gallery').children).forEach((b,i)=>b.setAttribute('aria-pressed',index===i))
+}
+$('apply-art').onclick = ()=>{
+  scene = pendingScene
   rememberDraft()
   paintDraft()
   $('art-picker').close()
@@ -404,10 +415,14 @@ scenes.forEach((name,index)=>{
   $('art-gallery').append(button)
 })
 $('art-auto').onclick = ()=>chooseScene(null)
-$('dismiss-art').onclick = ()=>$('art-picker').close()
+$('cancel-art').onclick = $('dismiss-art').onclick = ()=>$('art-picker').close()
+$('art-picker').onclose = ()=>{
+  if ($('art-picker').open) return
+  pendingScene = null
+  $('art-preview').replaceChildren()
+}
 $('draft-icon').onclick = ()=>{
-  $('art-auto').setAttribute('aria-pressed',scene===null)
-  Array.from($('art-gallery').children).forEach((b,i)=>b.setAttribute('aria-pressed',scene===i))
+  chooseScene(scene)
   $('draft-icon').focus()
   $('art-picker').showModal()
 }
