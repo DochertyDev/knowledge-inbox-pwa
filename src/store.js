@@ -1,3 +1,4 @@
+import {webLink} from './share.js'
 import {pack, unpackArchive, digest} from './archive.js'
 
 const MiB = 1024 ** 2
@@ -117,7 +118,21 @@ export function checkFiles(files) {
   }
 }
 
-export async function save(fields,files,previous) {
+export class DuplicateLink extends Error {
+  constructor(matches) {
+    super('Link already saved')
+    this.matches = matches
+  }
+}
+
+export function readCapture(id) {
+  return transaction('readonly',(store,done)=>{
+    const request = store.get(id)
+    request.onsuccess = ()=>done(request.result)
+  })
+}
+
+export async function save(fields,files,previous,confirmedLink) {
   checkFiles(files)
   const row = normalize({...previous, ...fields, id:previous?.id ?? crypto.randomUUID(), created:previous?.created ?? Date.now()},files)
   row.revision = crypto.randomUUID()
@@ -125,8 +140,21 @@ export async function save(fields,files,previous) {
     name:f.name, size:f.size, type:f.type, sha256:await digest(f)
   })))
   row.blobs = files.map(f=>f.slice(0,f.size,f.type))
-  if (!previous) return transaction('readwrite',(store,done)=>{store.add(row); done(row)})
-  return replace(previous,row)
+  if (previous) return replace(previous,row)
+  const link = row.original.trim()
+  // Serialize the check and insert across tabs. Never wait for user input
+  // inside the transaction. Only an explicit retry for this URL skips it.
+  return transaction('readwrite',(store,done,abort)=>{
+    function insert() { store.add(row); done(row) }
+    if (confirmedLink===link || !webLink(link)) return insert()
+    const request = store.index('created').getAll()
+    request.onsuccess = ()=>{
+      const matches = request.result.filter(r=>r.original.trim()===link).reverse()
+      if (matches.length) return abort(new DuplicateLink(matches))
+      try { insert() }
+      catch (error) { abort(error) }
+    }
+  })
 }
 
 function replace(previous,row) {

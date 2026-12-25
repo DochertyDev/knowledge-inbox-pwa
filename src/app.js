@@ -632,12 +632,15 @@ function detail(r) {
   $('open-link').hidden = !url
   $('open-link').removeAttribute('href')
   if (url) $('open-link').href = url.href
-  $('files').replaceChildren()
+  renderFiles(r,$('files'))
+}
+function renderFiles(r,container) {
+  container.replaceChildren()
   r.files.forEach((f,i)=>{
     const button = node('button',null,'secondary')
     button.append(icon('Download'),node('span',f.name,'truncate'))
     button.onclick = ()=>download(r.blobs[i].slice(0,f.size,'application/octet-stream'),f.name)
-    $('files').append(button)
+    container.append(button)
     if (/\.txt$/i.test(f.name) && f.size <= 256*1024) {
       const viewer = node('details')
       viewer.append(node('summary','Read text file'))
@@ -648,7 +651,7 @@ function detail(r) {
         try { content.textContent = await r.blobs[i].text() }
         catch { content.textContent = 'Unable to open file.' }
       }
-      $('files').append(viewer)
+      container.append(viewer)
     }
   })
 }
@@ -779,7 +782,7 @@ function restoreEntry(state) {
   else if (editing) $('title').focus({preventScroll:true})
 }
 function canLeave() {
-  if (busy) return false
+  if (busy || $('duplicate').open) return false
   if (hasChanges()) {
     if (!confirm('Discard unsaved changes?')) return false
     if (!editing) forgetDraft()
@@ -915,6 +918,63 @@ $('capture').onkeydown = e=>{
     $('capture').requestSubmit()
   }
 }
+// Keep Quick Save mounted, including any File objects that cannot be
+// recovered from tab storage. Read the chosen capture again before opening.
+const duplicate = $('duplicate')
+$('duplicate-cancel').onclick = ()=>duplicate.close()
+duplicate.onclose = ()=>{
+  if (duplicate.open) return
+  $('duplicate-open').onclick = $('duplicate-save').onclick = null
+  $('duplicate-reader').replaceChildren()
+  if (!busy && !$('quick').hidden) $('save').focus()
+}
+function showDuplicates(matches) {
+  const link = matches[0].original.trim()
+  const options = $('duplicate-options')
+  const reader = $('duplicate-reader')
+  const open = $('duplicate-open')
+  const describe = r => (r.archived?'Archive':'Inbox')+' · '+label(r)
+  $('duplicate-summary').textContent = matches.length===1 ? describe(matches[0]) :
+    matches.length+' captures contain this link.'
+  $('duplicate-link').textContent = link
+  options.hidden = matches.length===1
+  options.replaceChildren(...matches.map((r,i)=>new Option((i+1)+'. '+describe(r),r.id)))
+  reader.hidden = true
+  open.hidden = false
+  $('duplicate-error').textContent = $('save-error').textContent = ''
+  $('duplicate-save').onclick = ()=>{
+    duplicate.close()
+    submitCapture(link)
+  }
+  open.disabled = options.disabled = false
+  open.onclick = async function showReader() {
+    const selected = matches[options.selectedIndex]
+    open.disabled = options.disabled = true
+    try {
+      const row = await db.readCapture(selected.id)
+      if (!duplicate.open || open.onclick!==showReader) return
+      if (!row || row.revision!==selected.revision || row.original.trim()!==link)
+        throw Error('Capture changed or was deleted. Return to your draft and save again to check.')
+      $('duplicate-error').textContent = ''
+      $('duplicate-summary').textContent = describe(row)
+      reader.replaceChildren(stamp(row.created,true))
+      if (row.categories?.length) reader.append(node('p',row.categories.join(', ')))
+      if (row.note) reader.append(node('p',row.note))
+      const attachments = node('div')
+      renderFiles(row,attachments)
+      reader.append(attachments)
+      reader.hidden = false
+      options.hidden = open.hidden = true
+      $('duplicate-summary').focus()
+    } catch (err) {
+      if (open.onclick===showReader) $('duplicate-error').textContent = message(err)
+    } finally {
+      if (open.onclick===showReader) open.disabled = options.disabled = false
+    }
+  }
+  duplicate.showModal()
+}
+
 async function commit(operation,success,source) {
   if (busy) return
   busy = true
@@ -932,6 +992,7 @@ async function commit(operation,success,source) {
     else navigate('browse',null,saved?.archived?'archive':'inbox',{replace:true})
     notify(success)
   } catch (err) {
+    if (err instanceof db.DuplicateLink) return showDuplicates(err.matches)
     if (committed) notify(success+'. Reload to refresh.',true)
     else if ($('quick').hidden) notify(message(err),true)
     else $('save-error').textContent = message(err)
@@ -941,6 +1002,10 @@ async function commit(operation,success,source) {
 }
 $('capture').onsubmit = e=>{
   e.preventDefault()
+  submitCapture()
+}
+function submitCapture(confirmedLink) {
+  if (duplicate.open) return
   const original = $('original').value.trim()
   if (!loaded || missing.length || !db.hasContent(original,files)) return
   const categories = [...new Set($('category').value.split(',').map(s=>s.trim()).filter(Boolean))]
@@ -949,7 +1014,7 @@ $('capture').onsubmit = e=>{
     return
   }
   const fields={original,title:$('title').value.trim(),note:$('note').value,categories,starred,scene}
-  commit(()=>db.save(fields,files,editing),'Saved on this device',editing)
+  commit(()=>db.save(fields,files,editing,confirmedLink),'Saved on this device',editing)
 }
 $('delete').onclick = ()=>{
   const selected = current

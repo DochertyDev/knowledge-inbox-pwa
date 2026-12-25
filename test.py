@@ -104,6 +104,89 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # A second tab can add a link after Quick Save loaded. No fetch or
+    # navigation is needed to inspect the local copy, even offline.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        other=page(ctx)
+        p.bring_to_front()
+        offline()
+        link='https://example.org/coast?route=west'
+        other.evaluate("""async link=>{
+          const db=await import('./store.js')
+          await db.save({title:'Coastal walks',original:' '+link+' ',archived:true,note:'Start at the pier'},
+            [new File(['Map'],'route.txt')])
+        }""",link)
+        if not p.locator('#quick').is_visible(): p.click('#compose')
+        p.fill('#original',' '+link+' ')
+        p.fill('#title','Weekend itinerary')
+        attachment={'name':'walk.txt','mimeType':'text/plain','buffer':payload}
+        p.set_input_files('#attachments',attachment)
+        traffic=[]
+        p.on('request',lambda r:traffic.append(r.url))
+        p.press('#original','Control+Enter')
+        warning=p.get_by_role('dialog',name='Link already saved')
+        expect(warning).to_be_visible()
+        expect(warning).to_contain_text('Archive')
+        shot('duplicate-'+('mobile' if mobile else 'desktop'))
+        p.keyboard.press('Escape')
+        expect(warning).to_be_hidden()
+        expect(p.locator('#original')).to_have_value(' '+link+' ')
+        p.click('#save')
+        p.get_by_role('button',name='Open existing').click()
+        expect(warning).to_contain_text('Start at the pier')
+        warning.locator('summary').click()
+        expect(warning.locator('pre')).to_have_text('Map')
+        p.click('#duplicate-cancel')
+        assert not traffic,traffic
+        expect(p.locator('#title')).to_have_value('Weekend itinerary')
+        p.click('#save')
+        expect(warning).to_be_visible()
+        p.evaluate('''()=>{
+          const add=IDBObjectStore.prototype.add
+          IDBObjectStore.prototype.add=function(){
+            IDBObjectStore.prototype.add=add
+            throw new DOMException('Full','QuotaExceededError')
+          }
+        }''')
+        p.click('#duplicate-save')
+        expect(p.locator('#save-error')).to_contain_text('Storage full')
+        expect(p.locator('#pending-files')).to_contain_text('walk.txt')
+        p.click('#save')
+        p.get_by_role('button',name='Save another').click()
+        expect(p.locator('.result')).to_have_count(1)
+        assert p.evaluate("""async()=>{
+          const rows=await (await import('./store.js')).list()
+          return rows.length===2 && await rows[0].blobs[0].text()
+        }""")==payload.decode()
+        if not p.locator('#quick').is_visible(): p.click('[data-view=quick]' if mobile else '#compose')
+        p.fill('#original',link)
+        p.click('#save')
+        expect(warning).to_contain_text('2 captures')
+        other.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.remove((await db.list())[0])
+        }""")
+        p.click('#duplicate-open')
+        expect(warning).to_contain_text('changed')
+        p.reload()
+        expect(p.locator('#original')).to_have_value(link)
+        expect(warning).to_be_hidden()
+        p.click('#save')
+        expect(warning).to_be_visible()
+        p.click('#duplicate-cancel')
+        add('East coast',link.replace('west','east'))
+        assert p.evaluate('''async()=>{
+          const db=await import('./store.js')
+          const create=()=>db.save({original:'http://example.org/race'},[])
+          const results=await Promise.allSettled([create(),create()])
+          const row=results.find(r=>r.status==='fulfilled').value
+          await db.save({title:'Edited'},[],row)
+          return results.filter(r=>r.reason instanceof db.DuplicateLink).length
+        }''')==1
+        ctx.close()
+
     # Undo is local to the most recent move, even across views and filters.
     for mobile in [False,True]:
         ctx=profile(mobile)

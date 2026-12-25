@@ -8,7 +8,7 @@
 #conflicts p {overflow-wrap:anywhere}
 #backup h3 {margin-top:22px}
 #backup .secondary {margin-block:4px}
-#files button {max-width:100%;margin:5px 0}
+:is(#files,#duplicate-reader) button {max-width:100%;margin:5px 0}
 #detail p {white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0}
 #quick textarea {field-sizing:content;max-height:36vh;overflow:auto}
 #original {min-height:7rem}
@@ -16,8 +16,8 @@
 @media(min-width:60rem){#back {display:none}}
 .sprite {position:absolute;width:0;height:0;overflow:hidden}
 #library #total {margin:0}
-#files summary {font-size:.875rem;color:var(--accent);cursor:pointer;padding:8px 0}
-#files pre {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--tint);border-radius:10px;padding:14px}
+:is(#files,#duplicate-reader) summary {font-size:.875rem;color:var(--accent);cursor:pointer;padding:8px 0}
+:is(#files,#duplicate-reader) pre {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--tint);border-radius:10px;padding:14px}
 
 .scene, #main .type-icon .scene, .art-button .scene, #art-gallery .scene {
   display:block; width:100%; height:100%; stroke:none; fill:none;
@@ -136,3 +136,10 @@
 #move-feedback button {color:var(--accent); padding:8px; min-width:44px; min-height:44px; font-weight:700}
 #move-feedback #undo {background:var(--btn); color:white; border-radius:9px; padding-inline:14px}
 #undo-error:not(:empty) {width:100%; color:var(--red); padding:4px 8px 8px 0; overflow-wrap:anywhere}
+
+#duplicate-summary {font-weight:600;margin-bottom:.3rem}
+#duplicate-link {margin-top:0;color:var(--muted);max-height:6em;overflow:auto}
+#duplicate-summary, #duplicate-reader p {white-space:pre-wrap;max-height:28dvh;overflow:auto}
+#duplicate-options {width:100%;border:1px solid var(--edge);border-radius:.6rem;padding:.6rem}
+#duplicate .actions {margin-top:1rem;flex-wrap:wrap}
+#duplicate .actions button {flex:auto}

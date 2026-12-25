@@ -6,10 +6,13 @@ Chromium screenshots use synthetic links, notes and files in isolated profiles. 
 
 ![Inbox and reader](desktop-inbox.png)
 ![Quick Save](desktop-quick.png)
+![Duplicate link warning over a Quick Save draft](duplicate-desktop.png)
 ![Edit capture](desktop-editor.png)
 ![Gallery and reader in dark mode](desktop-gallery.png)
 
 ## Mobile · 390 × 844
+
+![Duplicate link warning on mobile](duplicate-mobile.png)
 
 | Quick Save | Inbox | Reader |
 | --- | --- | --- |
