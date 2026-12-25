@@ -34,7 +34,7 @@
 #facets {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #suggestions #clear-all {background:transparent;text-decoration:underline;text-underline-offset:3px}
 #facets select {width:100%;min-height:40px;min-width:0;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
-#capture #category-field {align-items:center}
+#capture #category-field {display:block}
 #category {min-width:0;flex:1}
 #host {display:block;font-size:.85rem}
 #capture #title {width:calc(100% - 56px)}
@@ -145,3 +145,19 @@
 #duplicate-options {width:100%;border:1px solid var(--edge);border-radius:.6rem;padding:.6rem}
 #duplicate .actions {margin-top:1rem;flex-wrap:wrap}
 #duplicate .actions button {flex:auto}
+
+#category-field svg {margin:0;flex:none}
+#category-field button, #item-category button {min-height:36px;overflow-wrap:anywhere;max-width:100%}
+#category-field .badge {background:var(--tint);color:var(--accent)}
+#chosen .badge svg {width:14px;height:14px}
+#category-options {display:flex;flex-wrap:wrap;gap:5px}
+#category-options:not(:empty) {margin-top:6px}
+#category-options .badge {background:transparent;border:1px solid var(--line);color:var(--text)}
+#category-field button:hover, #item-category button:hover {text-decoration:underline}
+#category-status:not(:empty) {font-size:.875rem;color:var(--red);margin-block:6px}
+#list[data-layout=compact] .snippet:has(.badge) {flex-wrap:wrap;row-gap:2px}
+#list[data-layout=compact] .snippet .badge {font-size:inherit;color:var(--ink);gap:5px}
+#list .badge span[aria-hidden] {font-weight:600;color:var(--muted)}
+#list .badge bdi {min-width:0}
+#list .badge span {flex:none}
+.sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

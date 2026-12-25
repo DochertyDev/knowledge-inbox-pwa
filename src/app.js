@@ -89,6 +89,113 @@ function cover({scene,id='',files,blobs}) {
   if (scene == null && files.length) queueMicrotask(()=>preview(fallback,files,blobs))
   return fallback
 }
+// Existing records (including bulk-added names containing commas) are atomic.
+// Only free text uses the original comma-separated entry convention.
+let chosen = [], knownNames = []
+const categoryInput = $('category')
+function typedNames() {
+  const value = categoryInput.value.trim()
+  if (knownNames.includes(value) || chosen.includes(value)) return [value]
+  return value.split(',').map(s=>s.trim()).filter(Boolean)
+}
+function mergedCategories(names=typedNames()) {
+  return [...new Set([...chosen,...names])]
+}
+function categoryProblem(names) {
+  if (names.some(s=>s.length>100)) return 'Use at most 100 characters per category.'
+  if (names.length>20) return 'Use up to 20 categories.'
+  return ''
+}
+function categoryStatus(text='',invalid=false) {
+  $('category-status').textContent = text
+  categoryInput.setAttribute('aria-invalid',invalid)
+}
+function categoryButton(name,action) {
+  const button = node('button',name,'badge')
+  button.type = 'button'
+  button.setAttribute('aria-label',action+' '+name)
+  return button
+}
+function suggestCategories() {
+  const value = categoryInput.value.trim()
+  const query = value.toLowerCase()
+  const matches = knownNames.filter(n=>!chosen.includes(n) && n.toLowerCase().includes(query))
+  const exact = matches.indexOf(value)
+  if (exact>0) matches.unshift(...matches.splice(exact,1))
+  $('category-options').replaceChildren(...matches.slice(0,5).map(name=>{
+    const button = categoryButton(name,'Add category')
+    button.onclick = ()=>addNames([name])
+    return button
+  }))
+}
+function paintCategories() {
+  $('chosen').replaceChildren(...chosen.map(name=>{
+    const button = categoryButton(name,'Remove category')
+    button.append(icon('X'))
+    button.onclick = ()=>{
+      chosen = chosen.filter(n=>n!==name)
+      paintCategories()
+      categoryInput.focus()
+      rememberDraft()
+    }
+    return button
+  }))
+  updateCategoryInput()
+}
+function addNames(names) {
+  const next = mergedCategories(names)
+  const problem = !names.length ? 'Enter a category name.' : categoryProblem(next)
+  categoryInput.focus()
+  if (problem) {
+    categoryStatus(problem,true)
+    return
+  }
+  const duplicate = next.length < chosen.length + names.length
+  chosen = next
+  categoryInput.value = ''
+  paintCategories()
+  if (duplicate) categoryStatus('Skipped categories already added.')
+  rememberDraft()
+}
+// Until the first successful read, a comma may belong to a saved name.
+function needsSavedNames() {
+  return !loaded && categoryInput.value.includes(',')
+}
+function addTypedNames() {
+  if (needsSavedNames()) {
+    categoryInput.focus()
+    categoryStatus('Wait for the inbox to load or choose Retry before adding names with commas.')
+    return
+  }
+  addNames(typedNames())
+}
+$('add-category').onclick = addTypedNames
+function updateCategoryInput() {
+  if (needsSavedNames()) return categoryStatus()
+  const problem = categoryProblem(mergedCategories())
+  categoryStatus(problem,!!problem)
+  suggestCategories()
+}
+categoryInput.oninput = updateCategoryInput
+categoryInput.onkeydown = e=>{
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key==='Enter') {
+    e.preventDefault()
+    addTypedNames()
+  } else if (e.key==='ArrowDown' && $('category-options').firstChild) {
+    e.preventDefault()
+    $('category-options').firstChild.focus()
+  }
+}
+$('category-options').onkeydown = e=>{
+  if (!['Escape','ArrowUp','ArrowDown'].includes(e.key)) return
+  e.stopPropagation()
+  e.preventDefault()
+  if (e.key==='Escape') categoryInput.focus()
+  else if (e.key==='ArrowUp') (e.target.previousElementSibling || categoryInput).focus()
+  else (e.target.nextElementSibling || categoryInput).focus()
+}
+
 const draftKey = 'inbox-draft-v1:' + new URL('.',import.meta.url).pathname
 const draftFields = ['original','title','note','category']
 let missing = [], restored = false, storageError = ''
@@ -134,6 +241,11 @@ function rememberDraft() {
   if (!hasChanges()) forgetDraft()
   else {
     const draft = Object.fromEntries(draftFields.map(k=>[k,$(k).value]))
+    // Keep the v1 string readable by older clients alongside exact chip boundaries.
+    if (chosen.length) {
+      draft.chosen = chosen
+      draft.category = chosen.join(', ') + ', ' + draft.category
+    }
     draft.starred = starred
     draft.scene = scene
     draft.files = files.map(({name,size})=>({name,size})).concat(missing)
@@ -171,11 +283,18 @@ function restoreDraft() {
         !(d.scene===null || (Number.isInteger(d.scene) && scenes[d.scene])) ||
         !Array.isArray(d.files)) throw Error()
     db.checkFiles(d.files)
+    if (d.chosen !== undefined) {
+      if (!Array.isArray(d.chosen) || !d.chosen.length || !d.chosen.every(n=>typeof n==='string' && n.trim()===n && n) ||
+          categoryProblem(d.chosen) || !d.category.startsWith(d.chosen.join(', ')+', ')) throw Error()
+      chosen = [...new Set(d.chosen)]
+      d.category = d.category.slice(d.chosen.join(', ').length+2)
+    }
     for (const k of draftFields) $(k).value = d[k]
+    paintCategories()
     starred = d.starred
     scene = d.scene
     missing = d.files
-    for (const k of ['category','note']) if (d[k]) {
+    for (const k of ['category','note']) if (d[k] || (k==='category' && chosen.length)) {
       $(k+'-field').hidden = false
       $('toggle-'+k).setAttribute('aria-expanded','true')
     }
@@ -309,6 +428,9 @@ function filterCategory(name) {
 }
 function categories() {
   const names = [...new Set(rows.flatMap(r=>r.categories || []))].sort((a,b)=>a.localeCompare(b))
+  knownNames = names
+  // Draft recovery can run before the saved labels are available.
+  updateCategoryInput()
   $('known').replaceChildren(...names.map(n=>new Option(n,n)))
   $('categories').replaceChildren()
   $('suggestions').replaceChildren()
@@ -560,7 +682,18 @@ function render() {
     snippet.append(node('span',url ? url.host.replace(/^www\./,'') : r.original.trim() ? 'Note' : 'File','truncate'),stamp(r.created))
     if (r.archived) snippet.append(node('small','Archived'))
     if (r.files.length) snippet.append(icon('Paperclip'))
-    if (r.categories?.length) snippet.append(node('span',r.categories[0],'badge truncate'))
+    if (r.categories?.length) {
+      const match = !recent && category ? category : r.categories.find(n=>n.toLowerCase().includes(query))
+      const badge = node('span',null,'badge')
+      badge.append(node('bdi',match || r.categories[0],'truncate'))
+      const more = r.categories.length-1
+      if (more) {
+        const count = node('span','+'+more)
+        count.setAttribute('aria-hidden','true')
+        badge.append(count,node('span',more+' additional '+(more===1?'category':'categories'),'sr-only'))
+      }
+      snippet.append(badge)
+    }
     const title = label(r)
     copy.append(resultTitle(title,db.displayTitle(r) ? query : ''),snippet)
     if (query) {
@@ -648,7 +781,11 @@ function download(blob,name) {
 }
 function detail(r) {
   $('item-cover').replaceChildren(cover(r))
-  $('item-category').replaceChildren(...(r.categories || []).map(name=>node('span',name,'badge')))
+  $('item-category').replaceChildren(...(r.categories || []).map(name=>{
+    const button = categoryButton(name,'Filter by category')
+    button.onclick = ()=>navigate('browse',null,null,{filter:name})
+    return button
+  }))
   $('item-category').hidden=!r.categories?.length
   $('archived').hidden=!r.archived
   $('move').replaceChildren(icon(r.archived?'ArchiveRestore':'Archive'))
@@ -712,7 +849,8 @@ function reset(r) {
   editFiles=files.slice()
   scene=r?.scene ?? null
   starred=!!r?.starred
-  $('category').value=(r?.categories || []).join(', ')
+  chosen = [...(r?.categories || [])]
+  paintCategories()
   $('category-field').hidden=!r
   $('toggle-category').setAttribute('aria-expanded',!!r)
   $('quick').classList.toggle('editing',!!r)
@@ -743,7 +881,8 @@ function hasChanges() {
   const changedFiles = editing ? files.length!==editing.files.length ||
     files.some((f,i)=>f!==editFiles[i]) : files.length>0
   return missing.length>0 || changedFields || changedFiles || starred!==!!editing?.starred || scene!==(editing?.scene ?? null)
-      || $('category').value!==(editing?.categories || []).join(', ')
+      || !!categoryInput.value || chosen.length!==(editing?.categories?.length || 0)
+      || chosen.some((name,i)=>name!==editing?.categories?.[i])
 }
 // Only opaque keys and relative positions go into browser history. Keep the
 // list controls and row IDs in this tab, never the capture or editor contents.
@@ -865,7 +1004,7 @@ function readNavigation() {
     if (state && !restored) pendingNavigation = state.edit ? state.origin : state
   } catch {} // Ignore stale tab state.
 }
-function navigate(next,r,scope,{replace=false,dismissQuick=false}={}) {
+function navigate(next,r,scope,{replace=false,dismissQuick=false,filter}={}) {
   if (busy) return
   if (next==='quick' && !r && !editing && !$('quick').hidden) {
     $('original').focus()
@@ -889,13 +1028,16 @@ function navigate(next,r,scope,{replace=false,dismissQuick=false}={}) {
   reset(next === 'quick' ? r : null)
   if (current) detail(r)
   if (scope) {view=scope; clearFilters()}
+  if (filter) category = filter
   render()
   $(next).scrollTop = 0
   if (!wide.matches) window.scrollTo(0,0)
   if (next === 'quick' && !editing) $('original').focus()
   if (next === 'detail') $('edit').focus({preventScroll:true})
   if (editing) $('title').focus({preventScroll:true})
-  rememberEntry()
+  const first = filter && $('list').querySelector('.result')
+  if (filter) (first || $('search')).focus()
+  rememberEntry(first?.rowId)
   return true
 }
 for (const a of document.querySelectorAll('[data-view],.brand')) a.onclick = e=>{
@@ -1051,9 +1193,12 @@ function submitCapture(confirmedLink) {
   if (duplicate.open) return
   const original = $('original').value.trim()
   if (!loaded || missing.length || !db.hasContent(original,files)) return
-  const categories = [...new Set($('category').value.split(',').map(s=>s.trim()).filter(Boolean))]
-  if (categories.length>20 || categories.some(s=>s.length>100)) {
-    $('save-error').textContent='Use up to 20 categories of at most 100 characters each.'
+  const categories = mergedCategories()
+  const problem = categoryProblem(categories)
+  if (problem) {
+    if ($('category-field').hidden) $('toggle-category').click()
+    categoryStatus(problem,true)
+    categoryInput.focus()
     return
   }
   const fields={original,title:$('title').value.trim(),note:$('note').value,categories,starred,scene}
