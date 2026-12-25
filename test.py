@@ -106,6 +106,71 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # An exact saved name can sort behind a full page of substring matches.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        exact='North, East'
+        names=[f'{i} {exact}' for i in range(1,6)]+['north, east',exact]
+        p.evaluate("""async categories=>{
+          const db=await import('./store.js')
+          await db.save({title:'Regions',original:'Map',categories},[])
+        }""",names)
+        offline()
+        if not mobile: p.click('#compose')
+        p.fill('#original','Compass')
+        p.click('#toggle-category')
+        field=p.locator('#category')
+        chips=p.locator('#chosen button')
+        options=p.locator('#category-options button')
+        other=[f'Point {i}' for i in range(19)]
+        # Different casing remains ordinary comma-separated input.
+        field.fill('NORTH, EAST')
+        field.press('Enter')
+        expect(chips).to_have_text(['NORTH','EAST'])
+        chips.last.click()
+        chips.first.click()
+        field.fill(', '.join(other))
+        field.press('Enter')
+        for edit in [False,True]:
+            if edit:
+                if mobile: p.click('.dock [data-view=inbox]')
+                p.locator('.result',has_text='Compass').click()
+                p.click('#edit')
+                expect(chips).to_have_text(other+[exact])
+                p.fill('#title','Updated compass')
+                chips.last.click()
+            expect(chips).to_have_text(other)
+            field.fill(exact)
+            if not edit:
+                offline()
+                expect(field).to_have_value(exact)
+            expect(options).to_have_count(5)
+            expect(options.first).to_have_text(exact)
+            expect(field).to_have_attribute('aria-invalid','false')
+            if mobile: options.first.tap()
+            else:
+                field.press('ArrowDown')
+                expect(options.first).to_be_focused()
+                options.first.press('Enter')
+            expect(chips).to_have_text(other+[exact])
+            chips.last.click()
+            field.fill(' '+exact+' ')
+            if mobile: p.tap('#add-category')
+            else: field.press('Enter')
+            expect(chips).to_have_text(other+[exact])
+            chips.last.click()
+            field.fill(exact)
+            p.click('#save')
+            expect(p.locator('#original')).to_have_value('')
+            saved=p.evaluate("""async()=>{
+              const db=await import('./store.js')
+              return (await db.list()).find(r=>r.original==='Compass')
+            }""")
+            assert saved['categories']==other+[exact]
+            if edit: assert saved['title']=='Updated compass'
+        ctx.close()
+        print('Exact category at the limit in Quick Save and Edit OK',mobile)
     for mobile in [False,True]:
         ctx=profile(mobile)
         p=page(ctx)

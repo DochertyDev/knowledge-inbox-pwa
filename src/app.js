@@ -94,7 +94,9 @@ function cover({scene,id='',files,blobs}) {
 let chosen = [], knownNames = []
 const categoryInput = $('category')
 function typedNames() {
-  return categoryInput.value.split(',').map(s=>s.trim()).filter(Boolean)
+  const value = categoryInput.value.trim()
+  if (knownNames.includes(value) || chosen.includes(value)) return [value]
+  return value.split(',').map(s=>s.trim()).filter(Boolean)
 }
 function mergedCategories(names=typedNames()) {
   return [...new Set([...chosen,...names])]
@@ -115,8 +117,11 @@ function categoryButton(name,action) {
   return button
 }
 function suggestCategories() {
-  const query = categoryInput.value.trim().toLowerCase()
+  const value = categoryInput.value.trim()
+  const query = value.toLowerCase()
   const matches = knownNames.filter(n=>!chosen.includes(n) && n.toLowerCase().includes(query))
+  const exact = matches.indexOf(value)
+  if (exact>0) matches.unshift(...matches.splice(exact,1))
   $('category-options').replaceChildren(...matches.slice(0,5).map(name=>{
     const button = categoryButton(name,'Add category')
     button.onclick = ()=>addNames([name])
@@ -411,7 +416,8 @@ function filterCategory(name) {
 function categories() {
   const names = [...new Set(rows.flatMap(r=>r.categories || []))].sort((a,b)=>a.localeCompare(b))
   knownNames = names
-  suggestCategories()
+  // Draft recovery can run before the saved labels are available.
+  updateCategoryInput()
   $('known').replaceChildren(...names.map(n=>new Option(n,n)))
   $('categories').replaceChildren()
   $('suggestions').replaceChildren()
