@@ -127,6 +127,7 @@ with sync_playwright() as playwright:
     p.tap('.dock [data-view=inbox]')
     p.locator('.result').first.tap()
     p.tap('#move')
+    expect(p.locator('#undo')).to_be_focused()
     for scope in ['archive','all','starred','inbox']:
         destination='starred' if scope=='starred' else 'inbox'
         p.press(f'[data-scope={scope}]','Enter')
