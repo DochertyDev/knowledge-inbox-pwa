@@ -106,6 +106,53 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Before Retry the app cannot tell a saved label from a comma-separated list.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          await db.save({original:'Map',categories:['North, East']},[])
+        }""")
+        p.fill('#original','Trail')
+        p.click('#toggle-category')
+        field=p.locator('#category')
+        field.fill('Coast')
+        field.press('Enter')
+        field.fill('North, East')
+        p.add_init_script("""{
+          const open=indexedDB.open.bind(indexedDB)
+          indexedDB.open=()=>{
+            indexedDB.open=open
+            const req={error:new DOMException('Unavailable','UnknownError')}
+            setTimeout(()=>req.onerror(),0)
+            return req
+          }
+        }""")
+        offline()
+        expect(p.locator('#retry')).to_be_visible()
+        for action in ['Enter','Add']:
+            if action=='Enter': field.press('Enter')
+            else: p.click('#add-category')
+            expect(field).to_have_value('North, East')
+            expect(field).to_be_focused()
+            expect(p.locator('#chosen button')).to_have_text(['Coast'])
+            expect(p.locator('#category-status')).to_contain_text('inbox')
+        p.click('#retry')
+        expect(p.locator('#save')).to_be_enabled()
+        expect(p.locator('#category-status')).to_be_empty()
+        expect(field).to_have_value('North, East')
+        if mobile: p.tap('#add-category')
+        else: field.press('Enter')
+        expect(p.locator('#chosen button')).to_have_text(['Coast','North, East'])
+        p.click('#save')
+        expect(p.locator('#original')).to_have_value('')
+        assert p.evaluate("""async()=>{
+          const db=await import('./store.js')
+          return (await db.list()).find(r=>r.original==='Trail').categories
+        }""")==['Coast','North, East']
+        ctx.close()
+        print('Pending category survives failed open and Retry OK',mobile)
     # An exact saved name can sort behind a full page of substring matches.
     for mobile in [False,True]:
         ctx=profile(mobile)

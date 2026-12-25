@@ -157,8 +157,21 @@ function addNames(names) {
   if (duplicate) categoryStatus('Skipped categories already added.')
   rememberDraft()
 }
-$('add-category').onclick = ()=>addNames(typedNames())
+// Until the first successful read, a comma may belong to a saved name.
+function needsSavedNames() {
+  return !loaded && categoryInput.value.includes(',')
+}
+function addTypedNames() {
+  if (needsSavedNames()) {
+    categoryInput.focus()
+    categoryStatus('Wait for the inbox to load or choose Retry before adding names with commas.')
+    return
+  }
+  addNames(typedNames())
+}
+$('add-category').onclick = addTypedNames
 function updateCategoryInput() {
+  if (needsSavedNames()) return categoryStatus()
   const problem = categoryProblem(mergedCategories())
   categoryStatus(problem,!!problem)
   suggestCategories()
@@ -168,7 +181,7 @@ categoryInput.onkeydown = e=>{
   if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
   if (e.key==='Enter') {
     e.preventDefault()
-    addNames(typedNames())
+    addTypedNames()
   } else if (e.key==='ArrowDown' && $('category-options').firstChild) {
     e.preventDefault()
     $('category-options').firstChild.focus()
