@@ -121,11 +121,16 @@
                 aria-label="Search inbox"
               />
             </label>
-<button type="button" class="icon" id="expand-filters" aria-label="Filters" title="Filters"><svg aria-hidden="true"><use href="#ListFilter"></use></svg></button><div class="select" id="order"><svg aria-hidden="true"><use href="#ArrowDownWideNarrow"></use></svg><select id="sort-picker" aria-label="Sort by date"><option value="new">Newest</option><option value="oldest">Oldest</option></select></div></div>
+<button type="button" class="icon" id="expand-filters" aria-controls="facets" aria-expanded="false" aria-label="Filters" title="Filters"><svg aria-hidden="true"><use href="#ListFilter"></use></svg></button><div class="select" id="order"><svg aria-hidden="true"><use href="#ArrowDownWideNarrow"></use></svg><select id="sort-picker" aria-label="Sort by date"><option value="new">Newest</option><option value="oldest">Oldest</option></select></div></div>
 <nav id="scopes" aria-label="Search scope"><a href="#" data-scope="all">All</a><a href="#" data-scope="inbox">Inbox</a><a href="#" data-scope="starred">Starred</a><a href="#" data-scope="archive">Archive</a></nav>
+<div id="facets" hidden>
+  <select id="type" aria-label="Filter by type"><option value="">All types</option><option value="link">Links</option><option value="text">Text</option><option value="file">With files</option></select>
+  <select id="category-choice" aria-label="Filter by category"><option value="">All categories</option></select>
+  <select id="note-choice" aria-label="Filter by note"><option value="">Any note status</option><option value="with">With note</option><option value="without">Without note</option></select>
+  <select id="date-choice" aria-label="Filter by capture date"><option value="">All dates</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+</div>
 <div id="suggestions"></div>
-<div id="facets" hidden><select id="type" aria-label="Filter by type"><option value="">All types</option><option value="link">Links</option><option value="text">Text</option><option value="file">With files</option><option value="note">With note</option></select><select id="category-choice" aria-label="Filter by category"><option value="">All categories</option></select></div>
-<div class="list-control"><span id="ready-home"><small id="ready" role="status">Preparing offline access…</small></span><span id="total"></span><button id="select-results" hidden>Select</button></div></div>
+<div class="list-control"><span id="ready-home"><small id="ready" role="status">Preparing offline access…</small></span><span id="total" role="status"></span><button id="select-results" hidden>Select</button></div></div>
 <div id="recent" hidden><span>Recent</span></div>
 <div id="move-feedback" hidden>
   <span id="move-status" role="status"></span>
