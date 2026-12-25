@@ -160,6 +160,20 @@
 <p id="item-original"></p><div class="personal block"><h2><svg aria-hidden="true"><use href="#StickyNote"></use></svg>Your note</h2><p id="annotation"></p></div></div><div id="files"></div></section>
 </main>
     <nav class="dock" aria-label="Quick navigation"><a data-view="inbox" href="#"><svg aria-hidden="true"><use href="#Inbox"></use></svg>Inbox</a><a data-view="quick" href="#"><svg aria-hidden="true"><use href="#Plus"></use></svg>Quick Save</a><a href="#" data-view="starred"><svg aria-hidden="true"><use href="#Star"></use></svg>Starred</a></nav>
+<dialog id="duplicate" aria-labelledby="duplicate-title" aria-describedby="duplicate-summary duplicate-link">
+  <div class="heading"><h2 id="duplicate-title">Link already saved</h2>
+    <button class="icon" id="duplicate-cancel" aria-label="Return to draft" title="Return to draft" autofocus><svg aria-hidden="true"><use href="#X"></use></svg></button>
+  </div>
+  <p id="duplicate-summary" tabindex="-1"></p>
+  <p id="duplicate-link"></p>
+  <select id="duplicate-options" aria-label="Saved capture"></select>
+  <div id="duplicate-reader" hidden></div>
+  <div id="duplicate-error" class="error" role="alert"></div>
+  <div class="actions">
+    <button class="primary" id="duplicate-open">Open existing</button>
+    <button class="secondary" id="duplicate-save">Save another</button>
+  </div>
+</dialog>
 <dialog id="backup"><div class="heading"><h2>Backups</h2><button class="icon" id="close" aria-label="Close"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
 <p>Only on this device. Clearing browser data or losing this device can erase everything. Save a private copy regularly. Backups are unencrypted.</p>
 <button class="secondary" id="persist">Request persistent storage</button>
