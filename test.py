@@ -89,6 +89,15 @@ def restore(data,ext,expected):
     p.set_input_files('#import',{'name':'backup.'+ext,'mimeType':'application/octet-stream','buffer':data})
     expect(p.locator('#report')).to_contain_text(expected)
 
+def restore_transects():
+    captures=[dict(id=f'transect-{i}',title=f'Transect {i}',original='Kittiwake observations',
+                   starred=True,categories=['Seabirds'],created=1750000000000+i*86400000)
+              for i in range(1,15)]
+    p.click('#more')
+    p.click('#backups')
+    restore(json.dumps(dict(version=4,captures=captures)).encode(),'json','14 restored')
+    p.click('#close')
+
 def offline():
     ctx.set_offline(True)
     response=p.reload()
@@ -195,6 +204,48 @@ with sync_playwright() as playwright:
         expect(p.locator('#select-results')).to_be_focused()
         ctx.close()
     print('Offline keyboard search and named dialogs OK')
+
+    for mobile,height in [(True,844),(True,560),(False,850)]:
+        ctx=profile(mobile)
+        p=page(ctx)
+        if mobile: p.set_viewport_size({'width':390,'height':height})
+        offline()
+        restore_transects()
+        p.click(('.dock' if mobile else '#views')+' [data-view=starred]')
+        for layout in ['reading','compact']:
+            if layout=='compact':
+                p.click('#settings')
+                p.select_option('#layout',layout)
+                p.click('#appearance .primary')
+            p.keyboard.press('Control+k')
+            search=p.locator('#search')
+            expect(search).to_be_focused()
+            search.fill('transect')
+            links=p.locator('#list a.result')
+            expect(links).to_have_count(14)
+            for key,indices in [('ArrowDown',range(14)),('ArrowUp',range(12,-1,-1))]:
+                for i in indices:
+                    p.keyboard.press(key)
+                    link=links.nth(i)
+                    expect(link).to_be_focused()
+                    if key=='ArrowDown' and i==6:
+                        p.keyboard.press('Enter')
+                        expect(p.locator('#item-title')).to_have_text('Transect 8')
+                        p.go_back()
+                        expect(link).to_be_focused()
+                        expect(search).to_have_value('transect')
+                    top,bottom,start,end=link.evaluate("""el=>{
+                        const row=el.getBoundingClientRect()
+                        const pane=document.querySelector('#browse').getBoundingClientRect()
+                        const dock=document.querySelector('.dock').getBoundingClientRect()
+                        return [row.top,row.bottom,Math.max(0,pane.top),dock.top || pane.bottom]
+                    }""")
+                    assert top>=start+4 and bottom<=end-4, (height,layout,key,i,top,bottom,start,end)
+            p.keyboard.press('ArrowUp')
+            expect(search).to_be_focused()
+            expect(search).to_have_value('transect')
+        ctx.close()
+        print('Offline long-list keyboard visibility OK',height)
 
     # Before Retry the app cannot tell a saved label from a comma-separated list.
     for mobile in [False,True]:
@@ -1400,13 +1451,7 @@ with sync_playwright() as playwright:
         ctx=profile(mobile,base)
         p=page(ctx,base)
         offline()
-        captures=[dict(id=f'transect-{i}',title=f'Transect {i}',original='Kittiwake observations',
-                       starred=True,categories=['Seabirds'],created=1750000000000+i*86400000)
-                  for i in range(1,15)]
-        p.click('#more')
-        p.click('#backups')
-        restore(json.dumps(dict(version=4,captures=captures)).encode(),'json','14 restored')
-        p.click('#close')
+        restore_transects()
         if mobile:
             p.tap('.dock [data-view=quick]')
             recent=p.locator('.result').last
