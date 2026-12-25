@@ -515,8 +515,9 @@ async function toggle(r,field) {
       const same = visible.findIndex(row=>row.id===focusedId)
       const slot = same>=0 ? same : Math.min(index,visible.length-1)
       const row = $('list').children[slot]
-      const target = row ? row.querySelector(active.matches('.star') ? '.star' : '.result')
-        : $('empty').querySelector('button')
+      // An adjacent capture being edited still has a link, but its star is disabled.
+      const star = active.matches('.star') && row?.querySelector('.star:enabled')
+      const target = star || row?.querySelector('.result') || $('empty').querySelector('button')
       target.focus()
     }
   } catch (err) { notify(message(err),true) }
