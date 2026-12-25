@@ -678,16 +678,35 @@ function render(restoreId) {
   $('load-state').hidden = !recent || !!found.length
   if (!$('load-state').hidden) $('load-status').textContent = 'No recent captures.'
   if (!empty.hidden) {
-    const limited = narrowed()
+    const query = $('search').value
+    const filters = facets.some(id=>$(id).value)
+    const search = !!query.trim()
+    const broaden = search && (view!=='all' || filters)
+    const limited = search || filters
+    const action = empty.querySelector('button')
     empty.querySelector('.illustration').replaceChildren(artwork(0))
-    empty.querySelector('strong').textContent = limited ? 'No matches' :
-      ({starred:'No starred captures yet',archive:'Your archive is empty'})[view] || 'Your inbox is clear'
-    empty.querySelector('p').textContent = limited ? 'Try a shorter search or clear the filters.' :
-      view==='starred' ? 'Tap the star on a capture to find it here.' :
-      view==='archive' ? 'Move finished captures here to keep them out of your inbox.' : 'Keep a link or a thought on this device.'
-    const action=empty.querySelector('button')
-    action.textContent = limited ? 'Clear filters' : view==='inbox' ? 'Quick Save' : 'View inbox'
-    action.onclick = limited ? clearResults : ()=>navigate(view==='inbox'?'quick':'browse',null,'inbox')
+    if (limited) {
+      empty.querySelector('strong').textContent = 'No matches'
+      empty.querySelector('p').textContent = broaden ?
+        (filters ? 'Try the same search across all captures without filters.' : 'Try the same search across all captures.') :
+        search ? 'Try a shorter search or check the spelling.' : 'Try removing a filter to see more captures.'
+      action.textContent = broaden ? 'Search all' : search ? 'Clear search' : 'Clear filters'
+      action.onclick = broaden ? ()=>{
+        clearFilters()
+        $('search').value = query
+        document.querySelector('[data-scope="all"]').click()
+        $('search').focus()
+      } : clearResults
+    } else {
+      const save = view==='inbox' || view==='all'
+      empty.querySelector('strong').textContent = ({
+        starred:'No starred captures yet',archive:'Your archive is empty',all:'No captures yet'
+      })[view] || 'Your inbox is clear'
+      empty.querySelector('p').textContent = view==='starred' ? 'Tap the star on a capture to find it here.' :
+        view==='archive' ? 'Move finished captures here to keep them out of your inbox.' : 'Keep a link or a thought on this device.'
+      action.textContent = save ? 'Quick Save' : 'View inbox'
+      action.onclick = ()=>navigate(save?'quick':'browse',null,'inbox')
+    }
   }
   // A newer capture in another tab can push the history target past the
   // saved batch. Only expand for a target still in the filtered results.
