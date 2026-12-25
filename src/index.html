@@ -39,8 +39,13 @@
 <label>Theme <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 <label>Accent <select id="accent" aria-label="Accent"><option value="violet">Violet</option><option value="iris">Iris</option><option value="blue">Blue</option></select></label>
 <label>Inbox layout <select id="layout" aria-label="Inbox layout"><option value="reading">Reading</option><option value="compact">Compact</option><option value="gallery">Gallery</option></select></label>
-<label>Header artwork <select id="art" aria-label="Header artwork"><option value="auto">Automatic</option><option value="orbit">Orbit</option><option value="coast">Coast</option><option value="off">None</option></select></label>
-<div class="actions"><button type="button" class="secondary" id="defaults">Reset</button><button class="primary">Done</button></div></form></dialog>
+<fieldset id="decorations"><legend>Decoration</legend>
+<label>Desktop artwork <select id="desktopArt"><option value="auto">Automatic</option><option value="orbit">Orbit</option><option value="coast">Coast</option><option value="contour">Contour</option><option value="off">None</option></select></label>
+<label>Mobile artwork <select id="mobileArt"></select></label>
+<label>Intensity <select id="intensity"><option value="subtle">Subtle</option><option value="muted">Muted</option><option value="expressive">Expressive</option></select></label>
+<label>Mobile navigation <select id="pill"><option value="rose">Rose</option><option value="violet">Violet</option><option value="twilight">Twilight</option><option value="blue">Blue</option></select></label>
+</fieldset>
+<div class="actions"><button type="button" class="secondary" id="defaults">Reset decoration</button><button class="primary">Done</button></div></form></dialog>
 <dialog id="art-picker" aria-labelledby="art-title"><div class="heading"><h2 id="art-title">Capture artwork</h2><button type="button" class="icon" id="dismiss-art" aria-label="Close artwork picker" title="Close artwork picker"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
 <div class="art-options"><button class="secondary" id="art-auto">Automatic</button>
 <h3>Landscapes</h3><div class="art-grid" id="art-gallery"></div></div></dialog>

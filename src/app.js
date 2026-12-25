@@ -27,17 +27,22 @@ const scenes = ['coast','alpine','forest','dunes','moon','isles']
 let quickDismissed = false
 let scene = null, starred = false, view = 'inbox', category = ''
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
-const prefs = ['theme','accent','layout','art']
+const decorations = ['desktopArt','mobileArt','intensity','pill']
+const prefs = ['theme','accent','layout',...decorations]
+for (const option of $('desktopArt').options) $('mobileArt').append(option.cloneNode(true))
 const preferenceKey = 'inbox-ui:' + new URL('.',import.meta.url).pathname
 function appearance() {
   const root = document.documentElement.dataset
   root.theme = $('theme').value==='system' ? (systemDark.matches?'dark':'light') : $('theme').value
   root.accent = $('accent').value
-  root.art = $('art').value==='auto' ? (wide.matches?'orbit':'coast') : $('art').value
-  root.detail = root.art==='off' ? 'off' : 'subtle'
+  const art = $(wide.matches?'desktopArt':'mobileArt').value
+  root.art = art==='auto' ? (wide.matches?'orbit':'coast') : art
+  root.pill = $('pill').value
+  root.detail = root.art==='off' ? 'off' : $('intensity').value
   $('list').dataset.layout = $('layout').value
+  const sceneArt = root.art==='contour' ? 'coast' : root.art
   for (const frame of document.querySelectorAll('.ornament')) {
-    const kind = wide.matches && frame.closest('header') && root.art==='coast' ? 'panorama' : root.art
+    const kind = wide.matches && frame.closest('header') && sceneArt==='coast' ? 'panorama' : sceneArt
     frame.replaceChildren()
     if (kind!=='off') frame.append($('ki-'+kind).content.cloneNode(true))
   }
@@ -49,10 +54,17 @@ function remember() {
 }
 try {
   const saved = JSON.parse(localStorage.getItem(preferenceKey))
-  for (const k of prefs) if ([...$(k).options].some(o=>o.value===saved?.[k])) $(k).value = saved[k]
+  for (const k of prefs) {
+    // Older profiles used one artwork choice for both breakpoints.
+    const value = saved?.[k] ?? (k==='desktopArt' || k==='mobileArt' ? saved?.art : undefined)
+    if ([...$(k).options].some(o=>o.value===value)) $(k).value = value
+  }
 } catch {}
 for (const k of prefs) $(k).onchange = remember
-$('defaults').onclick = ()=>{ $('appearance').querySelector('form').reset(); remember() }
+$('defaults').onclick = ()=>{
+  for (const k of decorations) $(k).selectedIndex = 0
+  remember()
+}
 $('settings').onclick = ()=>{
   $('settings').focus()
   $('appearance').showModal()
