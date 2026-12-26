@@ -2217,9 +2217,9 @@ main#main {padding:20px 18px calc(100px + env(safe-area-inset-bottom));max-width
 .art-options { overflow-y:auto; overscroll-behavior:contain; margin-inline:-8px; padding:8px; }
 #art-picker .heading { display:flex; align-items:center; justify-content:space-between; }
 #art-picker h2 { margin:0; }
-#art-picker h3 { font:600 .9rem system-ui; margin:18px 0 10px; }
+#art-picker h3 { font:600 .9rem system-ui; margin:14px 0 8px; }
 #art-picker p { font-size:.875rem; margin:8px 0; color:var(--muted); }
-#art-preview { width:100%; height:clamp(80px,18vh,160px); }
+#art-preview { width:100%; height:clamp(80px,12vh,140px); }
 #art-picker #art-caption { margin:6px 0 14px; text-transform:capitalize; }
 #art-picker .actions button { flex:1; }
 #art-auto { width:100%; }
