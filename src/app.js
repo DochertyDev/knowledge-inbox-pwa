@@ -23,7 +23,16 @@ function notify(text,error=false) {
   clearTimeout(timer)
   if (!error) timer = setTimeout(()=> $('notice').hidden=true,2200)
 }
-const scenes = ['coast','alpine','forest','dunes','moon','isles']
+const {scenes,landscapes,hues,symbols} = db
+const artChoice = row => row?.landscapeArt ?? row?.symbolArt ?? row?.scene ?? null
+function artFields(choice) {
+  // Clear the previous selection when editing across cover types.
+  const fields = {scene:null,symbolArt:null,landscapeArt:null}
+  if (landscapes.includes(choice)) fields.landscapeArt = choice
+  else if (typeof choice==='string') fields.symbolArt = choice
+  else fields.scene = choice
+  return fields
+}
 let quickDismissed = false
 let scene = null, starred = false, view = 'inbox', category = ''
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
@@ -73,7 +82,7 @@ $('shortcuts').onclick = ()=>{ $('utilities').hidePopover(); $('shortcuts-help')
 systemDark.onchange = appearance
 
 function artwork(index) {
-  const svg = icon(scenes[index])
+  const svg = icon(scenes[index] ?? 'gallery-'+index)
   svg.classList.add('scene')
   return svg
 }
@@ -129,6 +138,14 @@ async function preview(fallback,row) {
 }
 function cover(row,lazy=false) {
   const {scene,id='',files} = row
+  if (row.landscapeArt) return artwork(row.landscapeArt)
+  if (row.symbolArt) {
+    const [hue,symbol] = row.symbolArt.split(':')
+    const tile = node('span',null,'symbol-cover')
+    tile.dataset.hue = hue
+    tile.append(icon(symbol))
+    return tile
+  }
   const fallback = artwork(scene ?? [...id].reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%scenes.length)
   if (scene == null && files.some(isImage)) {
     if (lazy) {
@@ -300,7 +317,7 @@ function rememberDraft() {
       draft.category = chosen.join(', ') + ', ' + draft.category
     }
     draft.starred = starred
-    draft.scene = scene
+    Object.assign(draft,artFields(scene))
     draft.files = files.map(({name,size})=>({name,size})).concat(missing)
     try {
       sessionStorage.setItem(draftKey,JSON.stringify(draft))
@@ -333,7 +350,7 @@ function restoreDraft() {
   try {
     const d = JSON.parse(raw)
     if (!draftFields.every(k=>typeof d[k]==='string') || typeof d.starred!=='boolean' ||
-        !(d.scene===null || (Number.isInteger(d.scene) && scenes[d.scene])) ||
+        !db.validArt(d) ||
         !Array.isArray(d.files)) throw Error()
     db.checkFiles(d.files)
     if (d.chosen !== undefined) {
@@ -345,7 +362,7 @@ function restoreDraft() {
     for (const k of draftFields) $(k).value = d[k]
     paintCategories()
     starred = d.starred
-    scene = d.scene
+    scene = artChoice(d)
     missing = d.files
     for (const k of ['category','note']) if (d[k] || (k==='category' && chosen.length)) {
       $(k+'-field').hidden = false
@@ -380,7 +397,7 @@ function updateSave() {
   $('save').disabled = !loaded || missing.length>0 || !db.hasContent($('original').value,files)
 }
 function draftCover(choice) {
-  return cover({scene:choice,id:editing?.id,files:files.slice(),source:editing})
+  return cover({...artFields(choice),id:editing?.id,files:files.slice(),source:editing})
 }
 function paintDraft() {
   $('draft-icon').replaceChildren(draftCover(scene))
@@ -397,9 +414,15 @@ let pendingScene = null
 function chooseScene(index) {
   pendingScene = index
   $('art-preview').replaceChildren(draftCover(index))
-  $('art-caption').textContent = 'Preview · ' + (scenes[index] ?? 'Automatic')
+  const [hue,symbol] = typeof index==='string' && index.includes(':') ? index.split(':') : []
+  $('art-caption').textContent = 'Preview · ' + (symbol ? hue+' '+symbols[symbol] : scenes[index] ?? index ?? 'Automatic')
+  for (const b of $('art-hues').children) b.setAttribute('aria-pressed',b.value===hue)
+  for (const b of $('art-symbols').children) {
+    b.dataset.hue = hue ?? hues[0]
+    b.setAttribute('aria-pressed',b.value===symbol)
+  }
   $('art-auto').setAttribute('aria-pressed',index===null)
-  Array.from($('art-gallery').children).forEach((b,i)=>b.setAttribute('aria-pressed',index===i))
+  for (const b of $('art-gallery').children) b.setAttribute('aria-pressed',b.value===String(index))
 }
 $('apply-art').onclick = ()=>{
   scene = pendingScene
@@ -407,13 +430,37 @@ $('apply-art').onclick = ()=>{
   paintDraft()
   $('art-picker').close()
 }
-scenes.forEach((name,index)=>{
+function expandGallery(expanded) {
+  $('art-more').setAttribute('aria-expanded',expanded)
+  $('art-more').textContent = expanded ? 'Show fewer landscapes' : 'Show 18 more landscapes'
+  for (const button of $('art-gallery').children) button.hidden = !expanded && landscapes.includes(button.value)
+}
+$('art-more').onclick = ()=>expandGallery($('art-more').getAttribute('aria-expanded')!=='true')
+for (const name of [...scenes,...landscapes]) {
+  const index = scenes.includes(name) ? scenes.indexOf(name) : name
   const button = node('button')
+  button.value = index
   button.setAttribute('aria-label',name)
   button.append(artwork(index))
   button.onclick = ()=>chooseScene(index)
   $('art-gallery').append(button)
-})
+}
+for (const hue of hues) {
+  const button = node('button')
+  button.dataset.hue = button.value = hue
+  button.setAttribute('aria-label',hue)
+  button.append(icon('Check'))
+  button.onclick = ()=>chooseScene(hue+':'+($('art-symbols').querySelector('[aria-pressed=true]')?.value ?? 'Star'))
+  $('art-hues').append(button)
+}
+for (const [symbol,label] of Object.entries(symbols)) {
+  const button = node('button')
+  button.value = symbol
+  button.setAttribute('aria-label',label)
+  button.append(icon(symbol))
+  button.onclick = ()=>chooseScene(button.dataset.hue+':'+symbol)
+  $('art-symbols').append(button)
+}
 $('art-auto').onclick = ()=>chooseScene(null)
 $('cancel-art').onclick = $('dismiss-art').onclick = ()=>$('art-picker').close()
 $('art-picker').onclose = ()=>{
@@ -422,7 +469,9 @@ $('art-picker').onclose = ()=>{
   $('art-preview').replaceChildren()
 }
 $('draft-icon').onclick = ()=>{
+  expandGallery(landscapes.includes(scene))
   chooseScene(scene)
+  $('art-picker').querySelector('.art-options').scrollTop = 0
   $('draft-icon').focus()
   $('art-picker').showModal()
 }
@@ -1017,7 +1066,7 @@ function reset(r) {
   for (const key of ['title','original','note']) $(key).value = r?.[key] || ''
   files = r ? r.files.slice() : []
   editFiles=files.slice()
-  scene=r?.scene ?? null
+  scene=artChoice(r)
   starred=!!r?.starred
   chosen = [...(r?.categories || [])]
   paintCategories()
@@ -1052,7 +1101,7 @@ function hasChanges() {
   const changedFields = ['title','original','note'].some(k=>$(k).value!==(editing?.[k] || ''))
   const changedFiles = editing ? files.length!==editing.files.length ||
     files.some((f,i)=>f!==editFiles[i]) : files.length>0
-  return missing.length>0 || changedFields || changedFiles || starred!==!!editing?.starred || scene!==(editing?.scene ?? null)
+  return missing.length>0 || changedFields || changedFiles || starred!==!!editing?.starred || scene!==artChoice(editing)
       || !!categoryInput.value || chosen.length!==(editing?.categories?.length || 0)
       || chosen.some((name,i)=>name!==editing?.categories?.[i])
 }
@@ -1423,7 +1472,7 @@ function submitCapture(confirmedLink) {
     categoryInput.focus()
     return
   }
-  const fields={original,title:$('title').value.trim(),note:$('note').value,categories,starred,scene}
+  const fields={original,title:$('title').value.trim(),note:$('note').value,categories,starred,...artFields(scene)}
   commit(async()=>{
     const savedFiles = await Promise.all(files.map(f=>attachment(editing,f)))
     return db.save(fields,savedFiles,editing,confirmedLink)

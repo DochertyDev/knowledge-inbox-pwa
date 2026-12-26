@@ -1,3 +1,10 @@
+// These names are persistent backup keys.
+export const landscapes = [
+  'Aurora','Mesa','Lagoon','Lavender','Glacier','Volcano',
+  'River','Moonrise','Savanna','Falls','Crater','Cape',
+  'Prairie','Comet','Arch','Fjord','Orchard','Sail'
+]
+
 export function webLink(value) {
   try {
     if (!/^https?:\/\/\S+$/i.test(value.trim())) return null;

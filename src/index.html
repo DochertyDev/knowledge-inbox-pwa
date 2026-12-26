@@ -47,10 +47,14 @@
 </fieldset>
 <div class="actions"><button type="button" class="secondary" id="defaults">Reset decoration</button><button class="primary">Done</button></div></form></dialog>
 <dialog id="art-picker" aria-labelledby="art-title"><div class="heading"><h2 id="art-title">Capture artwork</h2><button type="button" class="icon" id="dismiss-art" aria-label="Close artwork picker" title="Close artwork picker"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
-<div class="art-options">
 <div class="art-button" id="art-preview"></div><p id="art-caption" role="status"></p>
+<div class="art-options">
 <button class="secondary" id="art-auto">Automatic</button>
-<h3>Landscapes</h3><div class="art-grid" id="art-gallery"></div></div>
+<div class="art-landscapes"><h3>Landscapes</h3>
+<button id="art-more" aria-expanded="false" aria-controls="art-gallery">Show 18 more landscapes</button></div>
+<div class="art-grid" id="art-gallery"></div>
+<h3>Symbol color</h3><div class="art-grid" id="art-hues" role="group" aria-label="Symbol color"></div>
+<h3>Symbols</h3><div class="art-grid" id="art-symbols" role="group" aria-label="Symbols"></div></div>
 <div class="actions"><button class="secondary" id="cancel-art">Cancel</button><button class="primary" id="apply-art">Apply</button></div></dialog>
 <main class="split" id="main" tabindex="-1">
       <section id="quick" hidden>

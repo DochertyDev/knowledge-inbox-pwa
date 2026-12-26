@@ -23,7 +23,7 @@ Save links, notes and files on your device. Search and organize them offline, wi
 ## Everyday use
 
 - **Quick Save** opens above recent captures on your phone. On desktop, select **Quick Save** beside the inbox. Paste a link, write a thought or attach a file, then choose **Save**. A file-only capture without a title displays the first filename.
-- **Automatic artwork** previews the first readable PNG, JPEG, GIF, WebP, AVIF or BMP attachment supported by your browser. Choose a landscape to preview it, then select **Apply** to update the editor. **Save** stores the change. Cancel or press Escape to discard the preview. Previews use local files only.
+- **Automatic artwork** previews the first readable PNG, JPEG, GIF, WebP, AVIF or BMP attachment supported by your browser. Choose one of six landscapes, select **Show 18 more landscapes**, or preview a symbol in one of five colors, then select **Apply** to update the editor. **Save** stores the change. Cancel or press Escape to discard the preview. Previews use local files only.
 - **Drafts** recover new Quick Save entries on reload in the same tab when session storage is available. Only file names and sizes are kept. Reselect files or choose **Remove missing files** before saving. **Clear draft**, confirmed discard and successful save remove the draft. Edits and backups exclude drafts.
 - **Reading** shows the first six lines of long text so your note stays close. Choose **Show more** to read the rest or **Show less** to collapse it. Tabbing to a link below the preview expands the text automatically. **Copy text** and **Copy link** copy the full original even while collapsed. The reader makes HTTP and HTTPS addresses clickable without fetching them. Addresses containing sign-in credentials stay plain text.
 - **Duplicate links** are checked locally in Inbox and Archive. Only an exact web address matches after trimming surrounding spaces, including the query string. Choose **Open existing** to read a saved capture without leaving your draft, close the dialog to keep editing, or choose **Save another** to keep both.
@@ -58,7 +58,7 @@ Anyone sharing the browser profile may see your captures. Other apps on the same
 
 - Each capture supports up to five files totaling 10 MiB, 512 KiB of text and 20 categories.
 - TAR v5 includes attachment checksums and allows 64 MiB per archive with a 4 MiB manifest. For larger libraries, download files individually and export JSON v4 separately. JSON also has a 64 MiB limit.
-- Both formats preserve categories, stars, archive status and cover choices. Appearance settings stay in the current browser. Other editions may use fields this app ignores.
+- Both formats preserve categories, stars, archive status and cover choices. Older versions show the 18 additional landscapes and colored symbols as Automatic. Appearance settings stay in the current browser. Other editions may use fields this app ignores.
 
 </details>
 

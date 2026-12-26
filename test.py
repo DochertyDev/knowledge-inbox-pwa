@@ -2085,6 +2085,60 @@ with sync_playwright() as playwright:
         print('Offline browsing history OK',base,mobile)
         ctx.close()
 
+    # A symbol draft survives offline reload and editing back to a landscape.
+    ctx=profile()
+    p=page(ctx)
+    offline()
+    p.fill('#original','Evening observation')
+    p.click('#draft-icon')
+    p.press('#art-symbols [aria-label="Moon"]','Space')
+    p.press('#art-hues [aria-label="Teal"]','Enter')
+    expect(p.locator('#art-caption')).to_contain_text('Teal Moon')
+    expect(p.locator('#draft-icon .scene')).to_be_visible()
+    p.click('#apply-art')
+    offline()
+    expect(p.locator('#draft-icon [data-hue=Teal] use')).to_have_attribute('href','#Moon')
+    p.click('#save')
+    expect(p.locator('.result [data-hue=Teal] use')).to_have_attribute('href','#Moon')
+    p.click('.result')
+    expect(p.locator('#item-cover [data-hue=Teal] use')).to_have_attribute('href','#Moon')
+    p.click('#edit')
+    p.click('#draft-icon')
+    expect(p.locator('#art-symbols [aria-pressed=true]')).to_have_attribute('aria-label','Moon')
+    p.click('#art-gallery [aria-label=coast]')
+    p.click('#apply-art')
+    p.click('#save')
+    expect(p.locator('.result .scene use')).to_have_attribute('href','#coast')
+    ctx.close()
+
+    # Named landscapes keep the same identity through collapsing, draft reload and save.
+    for mobile in [False,True]:
+        device='mobile' if mobile else 'desktop'
+        ctx=profile(mobile)
+        p=page(ctx)
+        offline()
+        p.fill('#original','Northern lights over the ridge')
+        p.click('#draft-icon')
+        expect(p.locator('#art-gallery button:visible')).to_have_count(6)
+        p.press('#art-more','Enter')
+        expect(p.locator('#art-gallery button:visible')).to_have_count(24)
+        p.press('#art-gallery [aria-label=Aurora]','Space')
+        expect(p.locator('#art-preview use')).to_have_attribute('href','#gallery-Aurora')
+        shot(device+'-landscapes')
+        p.click('#art-more')
+        expect(p.locator('#art-caption')).to_contain_text('Aurora')
+        p.click('#apply-art')
+        offline()
+        expect(p.locator('#draft-icon use')).to_have_attribute('href','#gallery-Aurora')
+        p.click('#draft-icon')
+        expect(p.locator('#art-gallery [aria-pressed=true]')).to_be_visible()
+        p.click('#art-gallery [aria-label=Sail]')
+        p.keyboard.press('Escape')
+        expect(p.locator('#draft-icon use')).to_have_attribute('href','#gallery-Aurora')
+        p.click('#save')
+        expect(p.locator('.result .scene use')).to_have_attribute('href','#gallery-Aurora')
+        ctx.close()
+
     # Restore the original numeric choices and Automatic into an empty library.
     ctx=profile()
     p=page(ctx)
@@ -2092,12 +2146,32 @@ with sync_playwright() as playwright:
     p.evaluate("""async () => {
       const db = await import('./store.js')
       const choices = [null,0,1,2,3,4,5]
+      if (db.scenes.join(',')!=='coast,alpine,forest,dunes,moon,isles') throw Error('Legacy covers changed')
       for (const scene of choices) await db.save({original:'Scene '+scene,scene},[])
+      await db.save({original:'Symbol',scene:null,symbolArt:'Rose:Tag'},[])
+      for (const landscapeArt of db.landscapes)
+        await db.save({original:landscapeArt,scene:null,landscapeArt},[])
+      for (const bad of [{landscapeArt:'Auro'}, {landscapeArt:'Aurora',scene:0},
+                         {landscapeArt:'Sail',symbolArt:'Rose:Tag'}, {scene:6}]) {
+        const row = {id:'invalid',original:'Invalid',created:1,scene:null,...bad}
+        const file = new File([JSON.stringify({version:4,captures:[row]})],'bad.json')
+        let rejected = false
+        try { await db.restore(file) } catch { rejected = true }
+        if (!rejected) throw Error('Invalid artwork imported')
+      }
+      for (const invalid of ['Blue:Unknown','Green:Star','Rose:Tag:extra',42])
+        if (db.validArt({scene:null,symbolArt:invalid})) throw Error('Invalid symbol accepted')
       for (const ext of ['json','tar']) {
         const backup = new File([await db.backup(ext==='tar')],'art.'+ext)
         for (const row of await db.list()) await db.remove(row)
         await db.restore(backup)
         const rows = await db.list()
+        for (const name of db.landscapes) {
+          const row = rows.find(row=>row.original===name)
+          if (row?.landscapeArt!==name || row.scene!==null) throw Error('Lost '+name+' in '+ext)
+        }
+        const symbol = rows.find(row=>row.original==='Symbol')
+        if (symbol?.symbolArt!=='Rose:Tag' || symbol.scene!==null) throw Error('Lost symbol in '+ext)
         for (const scene of choices)
           if (rows.find(row=>row.original==='Scene '+scene)?.scene!==scene)
             throw Error('Changed artwork in '+ext)
@@ -2423,6 +2497,10 @@ with sync_playwright() as playwright:
         expect(p.locator('#art-preview use')).to_have_attribute('href','#forest')
         expect(p.locator('#draft-icon use')).to_have_attribute('href','#isles')
         shot(device+'-art-picker')
+        p.click('#art-hues [aria-label=Teal]')
+        p.click('#art-symbols [aria-label=Moon]')
+        expect(p.locator('#art-preview [data-hue=Teal] use')).to_have_attribute('href','#Moon')
+        shot(device+'-symbol-picker')
         p.click('#cancel-art')
         expect(p.locator('#draft-icon')).to_be_focused()
         chart={'name':'tides.txt','mimeType':'text/plain','buffer':payload}
