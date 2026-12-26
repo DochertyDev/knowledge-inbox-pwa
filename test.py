@@ -138,8 +138,31 @@ with sync_playwright() as playwright:
                 shot(f'{device}-{state}-{theme}')
         expect(action).to_have_text('Quick Save')
         empty_shots('empty')
+        sky=p.locator('#empty .drawing')
+        badge=p.locator('#empty .emblem use')
+        expect(badge).to_have_attribute('href','#Inbox')
+        for kind,symbol in [('starred','Star'),('archive','Archive')]:
+            p.emulate_media(reduced_motion='no-preference' if kind=='starred' else 'reduce',
+                            color_scheme='light' if kind=='starred' else 'dark')
+            p.click(f'[data-scope={kind}]' if mobile else f'#views [data-view={kind}]')
+            expect(badge).to_have_attribute('href','#'+symbol)
+            expect(sky).to_be_visible()
+            stars=sky.locator('.skyStars')
+            motion=p.locator('#empty .drawing, #empty .sun, #empty .emblem').evaluate_all(
+                "els=>els.map(el=>getComputedStyle(el).animationName)")
+            if kind=='starred':
+                expect(stars).to_be_visible()
+                assert motion==['sky-enter','sun-rise','badge-enter']
+            else:
+                expect(stars).to_be_hidden()
+                assert motion==['none']*3
+            expect(action).to_be_in_viewport(ratio=1)
+            shot(f'{device}-empty-{kind}')
+        p.emulate_media(reduced_motion='no-preference')
+        p.click(nav+' [data-view=inbox]')
         p.click('[data-scope=all]' if mobile else '#find')
         expect(p.locator('#empty strong')).to_have_text('No captures yet')
+        expect(badge).to_have_attribute('href','#Inbox')
         action.press('Enter')
         expect(p.locator('#original')).to_be_focused()
         p.evaluate("""async()=>{
@@ -151,6 +174,8 @@ with sync_playwright() as playwright:
         expect(action).to_have_text('View inbox')
         search.fill('Tide')
         expect(action).to_have_text('Search all')
+        expect(sky).to_have_count(0)
+        expect(badge).to_have_count(0)
         empty_shots('miss')
         p.click('#expand-filters')
         p.select_option('#sort-picker','oldest')

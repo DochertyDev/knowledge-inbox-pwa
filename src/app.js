@@ -86,6 +86,19 @@ function artwork(index) {
   svg.classList.add('scene')
   return svg
 }
+function renderEmptyArt(empty, kind) {
+  if (empty.dataset.kind === kind) return
+  empty.dataset.kind = kind
+  const scene = empty.querySelector('.illustration')
+  if (kind === 'search') {
+    scene.replaceChildren(artwork(0))
+    return
+  }
+  const badge = node('span', null, 'emblem')
+  badge.append(icon(({starred:'Star',archive:'Archive'})[kind] || 'Inbox'))
+  scene.replaceChildren($('empty-sky').content.cloneNode(true), badge)
+}
+
 // Editors keep the original metadata objects alongside newly chosen Files.
 // Match by identity so removing one of two same-named files keeps the right bytes.
 const pendingReads = new WeakMap()
@@ -760,7 +773,7 @@ function render(restoreId) {
     const broaden = search && (view!=='all' || filters)
     const limited = search || filters
     const action = empty.querySelector('button')
-    empty.querySelector('.illustration').replaceChildren(artwork(0))
+    renderEmptyArt(empty, limited ? 'search' : view)
     if (limited) {
       empty.querySelector('strong').textContent = 'No matches'
       empty.querySelector('p').textContent = broaden ?

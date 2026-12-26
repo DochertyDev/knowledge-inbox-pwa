@@ -180,7 +180,21 @@
 <div id="list" aria-busy="true"></div>
 <button id="load-more" class="secondary" aria-controls="list" hidden>Load more</button>
 <div class="empty horizon" id="empty" hidden>
-<div class="illustration"></div><strong></strong><p></p><button class="primary cta"></button></div></section></div>
+<template id="empty-sky">
+<svg class="drawing scene" viewBox="0 0 300 142" aria-hidden="true">
+<path class="dusk" d="M40 118a110 110 0 0 1 220 0z"/>
+<circle class="sun" cx="171" cy="53" r="24"/>
+<path class="skyStars" fill="currentColor" opacity=".82" d="M76 21l2 9 8 2-8 2-2 9-2-9-8-2 8-2zM243 18l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM94 8l1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/>
+<path stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".85" d="M103 44h37m-26 6h35m57 2h24M79 61h34M144 19v6m-3-3h6m48 10v6m-3-3h6"/>
+<path class="ridge" d="M34 105l17-35 34-15 43 24 19-10 40 13 45-27 23 25 20 24z"/>
+<path class="water" d="M31 82h227l17 48H22z"/>
+<path fill="#ffebc9" d="M147 86h45l-27 3zm4 7h29l-14 2zm15 7h22l-16 2zm-50 5h34l-23 2z"/>
+<path class="near" d="M13 118l22-39 35-7 27 16 28 7-46 7 26 7-13 9 36 12H13zm172 12 42-20-24-5 36-9-17-4 34-21 31 33v26z"/>
+<path fill="#f8e7d3" d="M60 73l3-29h6l3 30z"/><path fill="#d25941" d="M59 45l7-7 7 7zm3 7h8l1 7H61z"/>
+<path stroke="#202b40" stroke-width="1.5" d="M116 32q5-2 9 3 2-6 8-6m-28 11q4-1 7 2 2-4 6-4"/>
+</svg>
+</template>
+<div class="illustration" aria-hidden="true"></div><strong></strong><p></p><button class="primary cta"></button></div></section></div>
 <section id="detail" hidden><div id="read">
 <div class="detail-meta" id="reader-toolbar">
 <button class="quiet" id="back"><svg aria-hidden="true"><use href="#ArrowLeft"></use></svg>Inbox</button>

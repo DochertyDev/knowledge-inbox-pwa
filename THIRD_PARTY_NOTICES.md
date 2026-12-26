@@ -1,8 +1,8 @@
 # Third-party notices and exclusions
 
-The [project MIT license](LICENSE) covers only original code and documentation
-owned by DochertyDev. It grants no rights to third-party material, artwork or
-screenshots listed below, or to content people save in the app.
+The [project MIT license](LICENSE) covers DochertyDev’s original code,
+documentation and empty-state lighthouse illustration. It grants no rights
+to third-party material, other artwork, screenshots or saved content.
 
 ## UI icons
 
@@ -20,9 +20,13 @@ matched all 41 symbols, including `CheckSquare` as `square-check-big`.
 
 ## Artwork and screenshots
 
-The README logo, launcher icons, favicon, inline illustrations and covers
+The original lighthouse illustration and entrance animation in the empty
+panels are © 2026 DochertyDev and included under the project MIT license.
+The section badges use the UI icons credited above.
+
+The README logo, launcher icons, favicon, other inline illustrations and covers
 are included with permission to distribute them with Knowledge Inbox.
-The nine [screenshots](docs/review/README.md) show synthetic examples.
+The [review screenshots](docs/review/) show synthetic examples.
 The project MIT license does not grant separate rights to these assets.
 
 ## Distribution
