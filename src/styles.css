@@ -2223,6 +2223,12 @@ main#main {padding:20px 18px calc(100px + env(safe-area-inset-bottom));max-width
 #art-picker #art-caption { margin:6px 0 14px; text-transform:capitalize; }
 #art-picker .actions button { flex:1; }
 #art-auto { width:100%; }
+.art-landscapes { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; margin-bottom:3px }
+@media (max-height:540px) {
+  #art-picker #art-preview {height:42px}
+  #art-picker #art-caption {margin:4px 0}
+  #art-picker .actions {margin-top:8px}
+}
 #art-more { background:transparent; border:0; padding:0 3px; margin-top:8px; color:var(--accent); font-size:.875rem; text-decoration:underline; text-underline-offset:3px }
 .art-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:9px; }
 .art-grid button { width:100%; min-width:0; }

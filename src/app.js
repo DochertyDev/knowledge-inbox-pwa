@@ -23,10 +23,16 @@ function notify(text,error=false) {
   clearTimeout(timer)
   if (!error) timer = setTimeout(()=> $('notice').hidden=true,2200)
 }
-const {scenes,hues,symbols} = db
-const artChoice = row => row?.symbolArt ?? row?.scene ?? null
-const artFields = choice => typeof choice === 'string' ?
-  {scene:null,symbolArt:choice} : {scene:choice,symbolArt:null}
+const {scenes,landscapes,hues,symbols} = db
+const artChoice = row => row?.landscapeArt ?? row?.symbolArt ?? row?.scene ?? null
+function artFields(choice) {
+  // Clear the previous selection when editing across cover types.
+  const fields = {scene:null,symbolArt:null,landscapeArt:null}
+  if (landscapes.includes(choice)) fields.landscapeArt = choice
+  else if (typeof choice==='string') fields.symbolArt = choice
+  else fields.scene = choice
+  return fields
+}
 let quickDismissed = false
 let scene = null, starred = false, view = 'inbox', category = ''
 const systemDark = matchMedia('(prefers-color-scheme: dark)')
@@ -76,7 +82,7 @@ $('shortcuts').onclick = ()=>{ $('utilities').hidePopover(); $('shortcuts-help')
 systemDark.onchange = appearance
 
 function artwork(index) {
-  const svg = icon(scenes[index])
+  const svg = icon(scenes[index] ?? 'gallery-'+index)
   svg.classList.add('scene')
   return svg
 }
@@ -132,6 +138,7 @@ async function preview(fallback,row) {
 }
 function cover(row,lazy=false) {
   const {scene,id='',files} = row
+  if (row.landscapeArt) return artwork(row.landscapeArt)
   if (row.symbolArt) {
     const [hue,symbol] = row.symbolArt.split(':')
     const tile = node('span',null,'symbol-cover')
@@ -407,15 +414,15 @@ let pendingScene = null
 function chooseScene(index) {
   pendingScene = index
   $('art-preview').replaceChildren(draftCover(index))
-  const [hue,symbol] = typeof index==='string' ? index.split(':') : []
-  $('art-caption').textContent = 'Preview · ' + (symbol ? hue+' '+symbols[symbol] : scenes[index] ?? 'Automatic')
+  const [hue,symbol] = typeof index==='string' && index.includes(':') ? index.split(':') : []
+  $('art-caption').textContent = 'Preview · ' + (symbol ? hue+' '+symbols[symbol] : scenes[index] ?? index ?? 'Automatic')
   for (const b of $('art-hues').children) b.setAttribute('aria-pressed',b.value===hue)
   for (const b of $('art-symbols').children) {
     b.dataset.hue = hue ?? hues[0]
     b.setAttribute('aria-pressed',b.value===symbol)
   }
   $('art-auto').setAttribute('aria-pressed',index===null)
-  Array.from($('art-gallery').children).forEach((b,i)=>b.setAttribute('aria-pressed',index===i))
+  for (const b of $('art-gallery').children) b.setAttribute('aria-pressed',b.value===String(index))
 }
 $('apply-art').onclick = ()=>{
   scene = pendingScene
@@ -423,13 +430,21 @@ $('apply-art').onclick = ()=>{
   paintDraft()
   $('art-picker').close()
 }
-scenes.forEach((name,index)=>{
+function expandGallery(expanded) {
+  $('art-more').setAttribute('aria-expanded',expanded)
+  $('art-more').textContent = expanded ? 'Show fewer landscapes' : 'Show 18 more landscapes'
+  for (const button of $('art-gallery').children) button.hidden = !expanded && landscapes.includes(button.value)
+}
+$('art-more').onclick = ()=>expandGallery($('art-more').getAttribute('aria-expanded')!=='true')
+for (const name of [...scenes,...landscapes]) {
+  const index = scenes.includes(name) ? scenes.indexOf(name) : name
   const button = node('button')
+  button.value = index
   button.setAttribute('aria-label',name)
   button.append(artwork(index))
   button.onclick = ()=>chooseScene(index)
   $('art-gallery').append(button)
-})
+}
 for (const hue of hues) {
   const button = node('button')
   button.dataset.hue = button.value = hue
@@ -454,6 +469,7 @@ $('art-picker').onclose = ()=>{
   $('art-preview').replaceChildren()
 }
 $('draft-icon').onclick = ()=>{
+  expandGallery(landscapes.includes(scene))
   chooseScene(scene)
   $('art-picker').querySelector('.art-options').scrollTop = 0
   $('draft-icon').focus()

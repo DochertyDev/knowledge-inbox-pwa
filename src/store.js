@@ -1,4 +1,5 @@
-import {webLink} from './share.js'
+export {landscapes} from './share.js'
+import {webLink, landscapes} from './share.js'
 import {pack, unpackArchive, digest} from './archive.js'
 
 const MiB = 1024 ** 2
@@ -132,14 +133,15 @@ export function hasContent(original,files) {
 }
 
 // Keep the six numeric IDs and Automatic hash pool stable. Older readers
-// ignore symbolArt and can still show an Automatic cover for those rows.
+// ignore landscapeArt and symbolArt and can still show an Automatic cover for those rows.
 export const scenes = ['coast','alpine','forest','dunes','moon','isles']
 export const hues = ['Violet','Blue','Teal','Amber','Rose']
 export const symbols = {
   Star:'Star', Link2:'Link', FileText:'Document', Tag:'Tag', CalendarDays:'Calendar',
   Moon:'Moon', Sun:'Sun', Clock3:'Clock', Paperclip:'Paperclip', Database:'Database'
 }
-export function validArt({scene, symbolArt}) {
+export function validArt({scene, symbolArt, landscapeArt}) {
+  if (landscapeArt != null) return scene === null && symbolArt == null && landscapes.includes(landscapeArt)
   if (symbolArt == null) return scene === null || (Number.isInteger(scene) && scene >= 0 && scene < scenes.length)
   if (scene !== null || typeof symbolArt !== 'string') return false
   const parts = symbolArt.split(':')
@@ -157,9 +159,10 @@ function normalize(row,files) {
   check(typeof starred === 'boolean' && typeof archived === 'boolean')
   check(Array.isArray(categories) && categories.length <= 20 &&
     categories.every(value=>typeof value === 'string' && value.trim() && value.length <= 100))
-  check(validArt({scene,symbolArt:row.symbolArt}))
+  check(validArt({scene,symbolArt:row.symbolArt,landscapeArt:row.landscapeArt}))
   return {id, original, title, note, created:new Date(created).getTime(),
     starred, archived, categories:[...new Set(categories.map(value=>value.trim()))], scene,
+    ...(row.landscapeArt && {landscapeArt:row.landscapeArt}),
     ...(row.symbolArt && {symbolArt:row.symbolArt})}
 }
 
