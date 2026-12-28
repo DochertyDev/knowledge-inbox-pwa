@@ -5,7 +5,7 @@
 #backup {max-width:min(90vw,28rem);padding:22px}
 #backup p {font-size:.9rem;margin:12px 0}
 #report {text-wrap:balance}
-#conflicts p {overflow-wrap:anywhere}
+#parts p,#conflicts p {overflow-wrap:anywhere}
 #backup h3 {margin-top:22px}
 #backup .secondary {margin-block:4px}
 :is(#files,#duplicate-reader) button {max-width:100%;margin:5px 0}

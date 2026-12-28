@@ -1,6 +1,6 @@
 export {landscapes} from './share.js'
 import {webLink, landscapes} from './share.js'
-import {pack, unpackArchive, digest} from './archive.js'
+import {planArchives, pack, unpackArchive, digest} from './archive.js'
 
 const MiB = 1024 ** 2
 const maxFiles = 5, maxBytes = 10*MiB
@@ -282,16 +282,28 @@ export function organize(selection,action,name) {
 
 export const remove = previous => replace(previous,null)
 
-export async function backup(full) {
-  const rows = await list(full)
-  const captures = rows.map(({blobs,revision,...data})=>data)
+async function backupRows() {
+  return (await list()).map(({revision,...data})=>data)
+}
+
+export async function planBackup() {
+  return planArchives(await backupRows())
+}
+
+// Keep the metadata snapshot across downloads. Read one capture at a time
+// and let pack verify its bytes against the snapshot before releasing a TAR.
+export async function backup(full,captures) {
+  captures ??= await backupRows()
   if (!full) {
     const json = new Blob([JSON.stringify({version:4,captures})], {type:'application/json'})
     if (json.size > 64*MiB) throw Error('JSON exceeds the 64 MiB restore limit.')
     return json
   }
-  const byId = new Map(rows.map(r=>[r.id,r.blobs]))
-  return pack({version:5,captures},(id,index)=>byId.get(id)[index])
+  let current
+  return pack({version:5,captures},async(id,index)=>{
+    if (current?.id!==id) current = await readCapture(id)
+    return current?.blobs?.[index]
+  })
 }
 
 // Match each local file at most once, including duplicate names in a backup.
