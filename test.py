@@ -3021,6 +3021,7 @@ with sync_playwright() as playwright:
     ctx=persistent()
     p=page(ctx)
     mobile=False
+    expect(p.locator('#update')).to_be_empty()
     session=ctx.new_cdp_session(p)
     session.send('Page.enable')
     diagnostics=session.send('Page.getInstallabilityErrors')
@@ -3042,14 +3043,41 @@ with sync_playwright() as playwright:
     expect(p.locator('#original')).to_have_value('Draft under quota pressure')
     add('Update check','A record survives a shell replacement.')
     sw=app/'sw.js'
-    sw.write_text(sw.read_text().replace("prefix + '","prefix + 'second-"))
-    index=app/'index.html'
-    index.write_text(index.read_text().replace('<title>Knowledge Inbox','<title>Updated Inbox'))
+    worker=sw.read_text()
+    # Reject an installation while the original shell is active.
+    sw.write_text(worker.replace("prefix + '","prefix + 'failed-")+"\nself.addEventListener('install',e=>e.waitUntil(Promise.reject(Error('test'))))")
     p.evaluate("""async()=>{
       const reg=await navigator.serviceWorker.ready
+      const failed=new Promise(resolve=>reg.addEventListener('updatefound',()=>{
+        const worker=reg.installing
+        worker.addEventListener('statechange',()=>resolve(worker.state),{once:true})
+      },{once:true}))
       await reg.update()
+      if (await failed !== 'redundant') throw Error('Expected failed install')
     }""")
-    p.wait_for_function('async()=>!!(await navigator.serviceWorker.ready).waiting')
+    expect(p.locator('#update')).to_be_empty()
+
+    phone=page(ctx)
+    phone.set_viewport_size({'width':390,'height':844})
+    p.click('#compose')
+    p.fill('#original','Saved while waiting')
+    p.set_input_files('#attachments',{'name':'tide.txt','mimeType':'text/plain','buffer':payload})
+    sw.write_text(worker.replace("prefix + '","prefix + 'second-"))
+    index=app/'index.html'
+    index.write_text(index.read_text().replace('<title>Knowledge Inbox','<title>Updated Inbox'))
+    p.evaluate("async()=>{await (await navigator.serviceWorker.ready).update()}")
+    for client,device in [(p,'desktop'),(phone,'mobile')]:
+        expect(client.locator('#update')).to_contain_text('Close all Inbox tabs and installed windows')
+        assert client.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        client.screenshot(path=shots/(device+'-update.png'),animations='disabled')
+    expect(p.locator('#original')).to_have_value('Saved while waiting')
+    ctx.set_offline(True)
+    assert phone.reload().from_service_worker
+    expect(phone).to_have_title('Knowledge Inbox')
+    expect(phone.locator('#update')).to_contain_text('Update ready')
+    p.click('#save')
+    expect(p.locator('.result')).to_have_count(2)
+    ctx.set_offline(False)
     # Observe from outside /knowledge-inbox-pwa/ so reopening cannot keep the old worker alive.
     observer=ctx.new_page()
     observer_url=url.removesuffix('knowledge-inbox-pwa/')+'observer'
@@ -3061,17 +3089,27 @@ with sync_playwright() as playwright:
       if (!window.replacement) throw Error('Missing waiting worker')
     }""",url)
     p.close()
+    assert observer.evaluate("window.replacement.state")=='installed'
+    phone.close()
     observer.wait_for_function("() => window.replacement.state === 'activated'")
     observer.close()
     p=page(ctx)
     expect(p).to_have_title('Updated Inbox')
-    expect(p.locator('.result')).to_contain_text('Update check')
+    expect(p.locator('#update')).to_be_empty()
+    expect(p.locator('#list')).to_contain_text('Update check')
+    p.locator('.result',has_text='Saved while waiting').click()
+    p.click('#files summary')
+    assert download('#files button')==payload
     assert p.evaluate('caches.keys().then(keys=>keys.length)')==1
     ctx.close()
     ctx=persistent()
     ctx.set_offline(True)
     p=page(ctx)
-    expect(p.locator('.result')).to_contain_text('Update check')
+    expect(p.locator('#update')).to_be_empty()
+    expect(p.locator('#list')).to_contain_text('Update check')
+    p.locator('.result',has_text='Saved while waiting').click()
+    p.click('#files summary')
+    assert download('#files button')==payload
     expect(p).to_have_title('Updated Inbox')
     ctx.close()
     print('Worker update, cache retirement and offline browser process restart OK')

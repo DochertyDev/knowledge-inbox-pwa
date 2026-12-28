@@ -1590,6 +1590,20 @@ $('import').onchange = e=>{
     return result
   })
 }
+function watchUpdates(registration) {
+  // A worker is ready to replace this shell only after installation succeeds.
+  function sync() {
+    const waiting = registration.waiting
+    $('update').textContent = waiting && registration.active
+      ? 'Update ready. Finish saving and let transfers complete. Close all Inbox tabs and installed windows, then reopen Inbox.'
+      : ''
+    waiting?.addEventListener('statechange',sync)
+    registration.installing?.addEventListener('statechange',sync)
+  }
+  registration.addEventListener('updatefound',sync)
+  sync()
+}
+
 async function readiness() {
   // A failed install can leave serviceWorker.ready pending indefinitely.
   const waiting = setTimeout(()=> {
@@ -1598,6 +1612,7 @@ async function readiness() {
   try {
     await navigator.serviceWorker.register('./sw.js')
     const registration = await navigator.serviceWorker.ready
+    watchUpdates(registration)
     const channel = new MessageChannel()
     channel.port1.onmessage = e=>{
       clearTimeout(waiting)
