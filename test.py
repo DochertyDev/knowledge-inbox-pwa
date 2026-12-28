@@ -22,6 +22,12 @@ class Static(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
     def translate_path(self,path):
         return str(app/path.removeprefix('/knowledge-inbox-pwa/').lstrip('/'))
+    # Change only the worker's fetch, leaving the initial document's imports valid.
+    worker_types={}
+    def guess_type(self,path):
+        if self.headers.get('Sec-Fetch-Dest')=='empty' and Path(path).name in self.worker_types:
+            return self.worker_types[Path(path).name]
+        return super().guess_type(path)
     def do_GET(self):
         requests.append((self.command,self.path,self.headers.get('Referer')))
         if self.path in ('/knowledge-inbox-pwa/index.html','/index.html'):
@@ -3018,6 +3024,22 @@ with sync_playwright() as playwright:
     def persistent(name='profile'):
         return playwright.chromium.launch_persistent_context(str(root/name),
             executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
+    # The initial page loads, but a module with matching bytes and unusable
+    # headers must fail installation. A normal reload can then retry.
+    Static.worker_types={'store.js':'text/plain'}
+    ctx=profile()
+    first=ctx.new_page()
+    first.goto(url)
+    expect(first.locator('#backups')).to_be_enabled()
+    expect(first.locator('#repair')).to_contain_text('Offline cache incomplete',timeout=18000)
+    assert not first.evaluate("async()=>!!(await navigator.serviceWorker.getRegistration())?.active")
+    assert not first.evaluate("async()=>!!await caches.match('./store.js')")
+    Static.worker_types={}
+    first.reload()
+    expect(first.locator('#ready')).to_have_text('App cached offline')
+    ctx.close()
+    print('Wrong MIME rejected on first install and corrected on retry OK')
+
     # Simulate partial eviction in an isolated profile at the project path.
     ctx=persistent('repair')
     p=page(ctx)
@@ -3054,10 +3076,36 @@ with sync_playwright() as playwright:
         failed.screenshot(path=shots/(device+'-repair.png'),animations='disabled')
     failed.close()
     module.write_bytes(original)
+    Static.worker_types={'store.js':'text/plain; charset=utf-8'}
+    failed=ctx.new_page()
+    failed.goto(url)
+    expect(failed.locator('#repair')).to_contain_text('Inbox couldn’t start')
+    assert preserved()==expected
+    failed.close()
+    Static.worker_types={'store.js':'Application/JavaScript; charset=UTF-8'}
     assert p.reload().from_service_worker
     expect(p.locator('#ready')).to_have_text('App cached offline')
     expect(p.locator('#original')).to_have_value('Draft before repair')
     assert preserved()==[True,*expected[1:]]
+    Static.worker_types={}
+    # An already cached bad response must not prevent a fresh request.
+    p.evaluate('''async key=>{
+      const cache=await caches.open(key)
+      for (const path of ['./store.js','./local.css','./icon512.png','./']) {
+        const hit=await cache.match(path)
+        await cache.put(path,new Response(await hit.arrayBuffer(),{headers:{'Content-Type':'text/plain'}}))
+      }
+    }''',active)
+    start=len(requests)
+    p.reload()
+    expect(p.locator('#ready')).to_have_text('App cached offline')
+    expect(p.locator('#backups')).to_be_enabled()
+    expect(p.locator('#original')).to_have_value('Draft before repair')
+    assert {'store.js','local.css','icon512.png',''} <= {path.split('/')[-1] for _,path,_ in requests[start:]}
+    start=len(requests)
+    p.reload()
+    expect(p.locator('#ready')).to_have_text('App cached offline')
+    assert all(path.endswith('/sw.js') for _,path,_ in requests[start:]),requests[start:]
     # Readiness must also cover shell files absent from the page's imports.
     assert p.evaluate("async key=>(await caches.open(key)).delete('./icon512.png')",active)
     ctx.set_offline(True)
@@ -3076,6 +3124,9 @@ with sync_playwright() as playwright:
     p=page(ctx)
     p.locator('.result',has_text='Repair check').click()
     expect(p.locator('#item-original')).to_have_text('Field notes saved before cache loss.')
+    p.click('#more')
+    p.click('#backups')
+    assert json.loads(download('#json'))['captures'][0]['original']=='Field notes saved before cache loss.'
     ctx.close()
     print('Interrupted module repair, draft, cold offline reader and unrelated cache OK')
 
@@ -3126,12 +3177,16 @@ with sync_playwright() as playwright:
     index=app/'index.html'
     def integrity(path):
         return base64.b64encode(hashlib.sha256(path.read_bytes()).digest()).decode()
+    status=app/'offline.js'
+    previous_status=integrity(status)
+    status.write_text(status.read_text()+'\n// updated readiness module')
     previous=integrity(index)
     index.write_text(index.read_text().replace('<title>Knowledge Inbox','<title>Updated Inbox'))
     # The new shell also has an incompatible module. Its bytes belong only
     # in the waiting cache, even when the old worker gets a cache miss.
     module.write_bytes(original+b'\nwindow.wrongRelease=true')
     sw.write_text(worker.replace("prefix + '","prefix + 'second-").replace(previous,integrity(index))
+                  .replace(previous_status,integrity(status))
                   .replace(base64.b64encode(hashlib.sha256(original).digest()).decode(),integrity(module)))
     p.evaluate("async()=>{await (await navigator.serviceWorker.ready).update()}")
     for client,device in [(p,'desktop'),(phone,'mobile')]:
@@ -3149,6 +3204,7 @@ with sync_playwright() as playwright:
     p.evaluate('''async()=>{
       const key=(await caches.keys()).find(key=>!key.includes('second-')&&!key.includes('failed-'))
       window.oldShell=await caches.open(key)
+      window.savedModule=await oldShell.match('./store.js')
       if (!await oldShell.delete('./store.js')) throw Error('Expected active module')
     }''')
     failed=ctx.new_page()
@@ -3158,6 +3214,21 @@ with sync_playwright() as playwright:
     assert not failed.evaluate('window.wrongRelease')
     assert not p.evaluate("async()=>!!await oldShell.match('./store.js')")
     failed.close()
+    # Isolate loss of the very script that normally displays update guidance.
+    p.evaluate('''async()=>{
+      await oldShell.put('./store.js',savedModule)
+      if (!await oldShell.delete('./offline.js')) throw Error('Expected readiness module')
+    }''')
+    fallback=ctx.new_page()
+    fallback.goto(url)
+    expect(fallback.locator('#backups')).to_be_enabled()
+    expect(fallback.locator('#repair')).to_contain_text('finish saving and let transfers complete')
+    expect(fallback.locator('#repair')).to_contain_text('Close all Inbox tabs and installed windows, then reopen Inbox online')
+    assert not p.evaluate("async()=>!!await oldShell.match('./offline.js')")
+    for device,width in [('desktop',1366),('mobile',390)]:
+        fallback.set_viewport_size({'width':width,'height':844})
+        assert fallback.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        fallback.screenshot(path=shots/(device+'-fallback.png'),animations='disabled')
     # Observe from outside /knowledge-inbox-pwa/ so reopening cannot keep the old worker alive.
     observer=ctx.new_page()
     observer_url=url.removesuffix('knowledge-inbox-pwa/')+'observer'
@@ -3171,6 +3242,10 @@ with sync_playwright() as playwright:
     p.close()
     assert observer.evaluate("window.replacement.state")=='installed'
     phone.close()
+    fallback.reload()
+    expect(fallback.locator('#repair')).to_be_visible()
+    assert observer.evaluate("window.replacement.state")=='installed'
+    fallback.close()
     observer.wait_for_function("() => window.replacement.state === 'activated'")
     observer.close()
     p=page(ctx)

@@ -1,6 +1,7 @@
 // Run independently of the app's module graph so a failed import can still
 // show retry instructions and watch for a safely installed replacement.
 const $ = id => document.getElementById(id)
+$('repair').textContent = ''
 $('ready').textContent = 'Preparing offline access…'
 let failed = false
 function incomplete() {

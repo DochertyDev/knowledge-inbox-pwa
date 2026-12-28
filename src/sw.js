@@ -6,12 +6,28 @@ const version = prefix + '__VERSION__'
 const shell = __FILES__.map(path=>path === 'index.html' ? base : new URL(path,base).href)
 // Pin even a single cache miss to this build, including during a rolling deploy.
 const integrity = __INTEGRITY__
+// Integrity pins bytes, but a module served as text/plain still cannot run.
+// Apply the same checks to downloads, existing entries and the final audit.
+const types = {
+  html:['text/html'],
+  js:['text/javascript','application/javascript','text/ecmascript','application/ecmascript'],
+  css:['text/css'],
+  png:['image/png'],
+  svg:['image/svg+xml'],
+  webmanifest:['application/manifest+json','application/json']
+}
+function usable(url,response) {
+  if (response?.status !== 200) return false
+  const kind = url === base ? 'html' : url.split('.').pop()
+  const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+  return types[kind]?.includes(type)
+}
 async function download(url) {
   const response = await fetch(url,{
     integrity:integrity[shell.indexOf(url)], signal:AbortSignal.timeout(10000),
     referrer:'',referrerPolicy:'no-referrer',cache:'reload',redirect:'error'
   })
-  if (response.status !== 200) throw Error('Offline asset unavailable')
+  if (!usable(url,response)) throw Error('Offline asset unavailable')
   return response
 }
 self.addEventListener('install',event=>event.waitUntil((async()=>{
@@ -31,7 +47,7 @@ self.addEventListener('fetch',event=>{
   event.respondWith((async()=>{
     const cache = await caches.open(version)
     const hit = await cache.match(key)
-    if (hit) return hit
+    if (usable(key,hit)) return hit
     try {
       const response = await download(key)
       // A full cache needn't block online access to a verified module.
@@ -49,10 +65,10 @@ async function repair() {
   const cache = await caches.open(version)
   // Include assets that this page never requests. Only fill gaps, once.
   await Promise.all(shell.map(async url=>{
-    if (!await cache.match(url)) await cache.put(url,await download(url))
+    if (!usable(url,await cache.match(url))) await cache.put(url,await download(url))
   }))
   const assets = await Promise.all(shell.map(url=>cache.match(url)))
-  return assets.every(Boolean)
+  return assets.every((response,i)=>usable(shell[i],response))
 }
 self.addEventListener('message',event=>{
   if (event.data === 'ready') event.waitUntil(
