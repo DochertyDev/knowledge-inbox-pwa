@@ -3015,9 +3015,70 @@ with sync_playwright() as playwright:
     expect(p.locator('.result')).to_contain_text('Still savable')
     ctx.close()
     # Keep the profile on disk, replace a shell, shut down Chromium and launch offline.
-    def persistent():
-        return playwright.chromium.launch_persistent_context(str(root/'profile'),
+    def persistent(name='profile'):
+        return playwright.chromium.launch_persistent_context(str(root/name),
             executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
+    # Simulate partial eviction in an isolated profile at the project path.
+    ctx=persistent('repair')
+    p=page(ctx)
+    mobile=False
+    add('Repair check','Field notes saved before cache loss.')
+    p.click('#compose')
+    p.fill('#original','Draft before repair')
+    active=p.evaluate("""async()=>{
+      const [key]=await caches.keys()
+      await (await caches.open('unrelated')).put('./other',new Response('untouched'))
+      if (!await (await caches.open(key)).delete('./store.js')) throw Error('Expected module')
+      return key
+    }""")
+    def preserved():
+        return p.evaluate("""async key=>{
+          const cache=await caches.open(key)
+          return [!!await cache.match('./store.js'),await (await cache.match('./app.js')).text(),
+            await (await caches.match('./other',{cacheName:'unrelated'})).text()]
+        }""",active)
+    expected=[False,(app/'app.js').read_text(),'untouched']
+    module=app/'store.js'
+    original=module.read_bytes()
+    # A truncated response must leave every working entry intact.
+    module.write_bytes(original[:100])
+    failed=ctx.new_page()
+    failed.goto(url)
+    expect(failed.locator('#repair')).to_contain_text('Reconnect and reload')
+    expect(failed.locator('#ready')).to_have_text('Offline access unconfirmed')
+    assert preserved()==expected
+    expect(p.locator('#original')).to_have_value('Draft before repair')
+    for device,width in [('desktop',1366),('mobile',390)]:
+        failed.set_viewport_size({'width':width,'height':844})
+        assert failed.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        failed.screenshot(path=shots/(device+'-repair.png'),animations='disabled')
+    failed.close()
+    module.write_bytes(original)
+    assert p.reload().from_service_worker
+    expect(p.locator('#ready')).to_have_text('App cached offline')
+    expect(p.locator('#original')).to_have_value('Draft before repair')
+    assert preserved()==[True,*expected[1:]]
+    # Readiness must also cover shell files absent from the page's imports.
+    assert p.evaluate("async key=>(await caches.open(key)).delete('./icon512.png')",active)
+    ctx.set_offline(True)
+    p.reload()
+    expect(p.locator('#repair')).to_contain_text('Offline cache incomplete')
+    expect(p.locator('#ready')).to_have_text('Offline access unconfirmed')
+    expect(p.locator('#original')).to_have_value('Draft before repair')
+    ctx.set_offline(False)
+    p.reload()
+    expect(p.locator('#ready')).to_have_text('App cached offline')
+    assert p.evaluate("async key=>!!await (await caches.open(key)).match('./icon512.png')",active)
+    ctx.new_cdp_session(p).send('Network.clearBrowserCache')
+    ctx.close()
+    ctx=persistent('repair')
+    ctx.set_offline(True)
+    p=page(ctx)
+    p.locator('.result',has_text='Repair check').click()
+    expect(p.locator('#item-original')).to_have_text('Field notes saved before cache loss.')
+    ctx.close()
+    print('Interrupted module repair, draft, cold offline reader and unrelated cache OK')
+
     ctx=persistent()
     p=page(ctx)
     mobile=False
@@ -3062,9 +3123,16 @@ with sync_playwright() as playwright:
     p.click('#compose')
     p.fill('#original','Saved while waiting')
     p.set_input_files('#attachments',{'name':'tide.txt','mimeType':'text/plain','buffer':payload})
-    sw.write_text(worker.replace("prefix + '","prefix + 'second-"))
     index=app/'index.html'
+    def integrity(path):
+        return base64.b64encode(hashlib.sha256(path.read_bytes()).digest()).decode()
+    previous=integrity(index)
     index.write_text(index.read_text().replace('<title>Knowledge Inbox','<title>Updated Inbox'))
+    # The new shell also has an incompatible module. Its bytes belong only
+    # in the waiting cache, even when the old worker gets a cache miss.
+    module.write_bytes(original+b'\nwindow.wrongRelease=true')
+    sw.write_text(worker.replace("prefix + '","prefix + 'second-").replace(previous,integrity(index))
+                  .replace(base64.b64encode(hashlib.sha256(original).digest()).decode(),integrity(module)))
     p.evaluate("async()=>{await (await navigator.serviceWorker.ready).update()}")
     for client,device in [(p,'desktop'),(phone,'mobile')]:
         expect(client.locator('#update')).to_contain_text('Close all Inbox tabs and installed windows')
@@ -3078,6 +3146,18 @@ with sync_playwright() as playwright:
     p.click('#save')
     expect(p.locator('.result')).to_have_count(2)
     ctx.set_offline(False)
+    p.evaluate('''async()=>{
+      const key=(await caches.keys()).find(key=>!key.includes('second-')&&!key.includes('failed-'))
+      window.oldShell=await caches.open(key)
+      if (!await oldShell.delete('./store.js')) throw Error('Expected active module')
+    }''')
+    failed=ctx.new_page()
+    failed.goto(url)
+    expect(failed.locator('#update')).to_contain_text('Close all Inbox tabs and installed windows')
+    expect(failed.locator('#repair')).to_contain_text('Inbox couldn’t start')
+    assert not failed.evaluate('window.wrongRelease')
+    assert not p.evaluate("async()=>!!await oldShell.match('./store.js')")
+    failed.close()
     # Observe from outside /knowledge-inbox-pwa/ so reopening cannot keep the old worker alive.
     observer=ctx.new_page()
     observer_url=url.removesuffix('knowledge-inbox-pwa/')+'observer'
