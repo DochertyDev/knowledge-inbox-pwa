@@ -3,6 +3,7 @@
 const block = 512;
 const limit = 64 * 1024 * 1024;
 const manifestLimit = 4 * 1024 * 1024;
+const recordLimit = 1024 * 1024 - 8192;
 const encoder = new TextEncoder();
 const pad = (size) => (block - size % block) % block;
 const invalid = () => { throw Error('Invalid or damaged Knowledge Inbox archive.'); };
@@ -34,8 +35,8 @@ function* entries(manifest) {
   if (manifest?.version !== 5 || !Array.isArray(manifest.captures)) invalid();
   for (const [i, row] of manifest.captures.entries()) {
     if (!Array.isArray(row?.files) || row.files.length > 5) invalid();
-    if (row.files.length && new Blob([JSON.stringify(row)]).size > 1024 * 1024 - 8192)
-      throw Error('A record is too large for file restore. Use JSON export.');
+    if (row.files.length && new Blob([JSON.stringify(row)]).size > recordLimit)
+      throw Error('A record is too large for file restore.');
     let total = 0;
     for (const [j, file] of row.files.entries()) {
       if (!Number.isSafeInteger(file?.size) || file.size < 0 ||
@@ -45,23 +46,54 @@ function* entries(manifest) {
   }
 }
 
+// Two metadata headers, one checksum block and two end blocks.
+const overhead = size => 5 * block + size + pad(size);
+const fileSize = size => block + size + pad(size);
+
+// Count each UTF-8 row once. Commas belong only between rows in the same part.
+export function planArchives(captures) {
+  const empty = encoder.encode(JSON.stringify({version:5, captures:[]})).length;
+  const parts = [], excluded = [];
+  let rows = [], json = empty, files = 0;
+  for (const row of captures) {
+    const bytes = encoder.encode(JSON.stringify(row)).length;
+    const payload = row.files.reduce((sum, file) => sum + fileSize(file.size), 0);
+    if ((row.files.length && bytes > recordLimit) || empty + bytes > manifestLimit ||
+        overhead(empty + bytes) + payload > limit) {
+      excluded.push(row);
+      continue;
+    }
+    const next = json + bytes + (rows.length ? 1 : 0);
+    if (next > manifestLimit || overhead(next) + files + payload > limit) {
+      parts.push(rows);
+      rows = [];
+      json = empty;
+      files = 0;
+    }
+    json += bytes + (rows.length ? 1 : 0);
+    files += payload;
+    rows.push(row);
+  }
+  if (rows.length || !captures.length) parts.push(rows);
+  return {parts, excluded};
+}
+
 export async function pack(manifest, download) {
   const json = new Blob([JSON.stringify(manifest)]);
-  if (json.size > manifestLimit) throw Error('The manifest exceeds 4 MiB. Use JSON export.');
+  if (json.size > manifestLimit) throw Error('The manifest exceeds 4 MiB.');
   const checksum = new Blob([await digest(json) + '  manifest.json\n']);
-  // Two metadata headers, one checksum block and two end blocks.
-  let size = 5 * block + json.size + pad(json.size);
+  let size = overhead(json.size);
   const parts = [];
   function append(name, blob) {
     parts.push(header(name, blob.size), blob, new Uint8Array(pad(blob.size)));
   }
-  for (const { file } of entries(manifest)) size += block + file.size + pad(file.size);
-  if (size > limit) throw Error('Archive exceeds 64 MiB. Export JSON and download files separately.');
+  for (const { file } of entries(manifest)) size += fileSize(file.size);
+  if (size > limit) throw Error('Archive exceeds 64 MiB.');
   append('manifest.json', json);
   append('manifest.sha256', checksum);
   for (const { path, row, file, index } of entries(manifest)) {
     const blob = await download(row.id, index);
-    if (blob.size !== file.size || await digest(blob) !== file.sha256)
+    if (blob?.size !== file.size || await digest(blob) !== file.sha256)
       throw Error('An attachment changed or is damaged. Try exporting again.');
     append(path, blob);
   }

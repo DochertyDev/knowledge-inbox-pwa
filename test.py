@@ -117,6 +117,88 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Large backups use ordinary v5 archives, each restored via Choose backup.
+    snapshot="""async () => {
+      const db = await import('./store.js'), {digest} = await import('./archive.js')
+      const result = {}
+      for (const {revision,blobs,...row} of await db.list(true)) {
+        row.note = await digest(new Blob([row.note]))
+        result[row.id] = [row, await Promise.all(blobs.map(digest))]
+      }
+      return result
+    }"""
+    for large_files in [True,False]:
+        ctx=profile(not large_files)
+        p=page(ctx)
+        p.evaluate("""async large => {
+          const db = await import('./store.js')
+          for (let i=0; i<(large ? 7 : 9); i++) {
+            const bytes = new Uint8Array(large ? 10*1024*1024 : 513).fill(i+1)
+            const files = [new File([bytes],i+'.bin')]
+            if (!large) files.push(new File(['extra'],'extra.txt'))
+            await db.save({original:'',note:'Note '+i+(large ? '' : 'é'.repeat(250000)),
+              starred:i%2===0, archived:i%3===0, categories:['Group '+i], scene:i%6}, files)
+          }
+        }""",large_files)
+        original=p.evaluate(snapshot)
+        p.reload()
+        p.click('#more')
+        p.click('#backups')
+        p.click('#tar')
+        expect(p.locator('#report')).not_to_have_text('Working…')
+        assert '2 parts' in p.inner_text('#report'),p.inner_text('#report')
+        expect(p.locator('#parts button')).to_have_count(2)
+        shot(('desktop' if large_files else 'mobile')+'-tar-parts')
+        paths=[]
+        for i in [1,2]:
+            with p.expect_download() as event:
+                p.get_by_role('button',name=f'Download part {i} of 2').click()
+            path=root/event.value.suggested_filename
+            assert path not in paths and path.suffix=='.tar'
+            event.value.save_as(path)
+            assert path.stat().st_size<=64*1024*1024
+            paths.append(path)
+        ctx.close()
+        for order in [paths,paths[::-1]]:
+            ctx=profile()
+            p=page(ctx)
+            p.click('#more')
+            p.click('#backups')
+            for index,path in enumerate(order+[order[0]]):
+                with p.expect_file_chooser() as chooser: p.click('#restore')
+                chooser.value.set_files(str(path))
+                count=(6 if large_files else 8) if path==paths[0] else 1
+                expected=f'{count} restored · 0 skipped' if index<2 else f"0 restored · {count} skipped"
+                expect(p.locator('#report')).to_have_text(expected+' · 0 files recovered · 0 conflicts')
+            assert p.evaluate(snapshot)==original
+            ctx.close()
+        print('Multipart restore in both orders OK',large_files)
+    # JSON escaping can push a valid note past the file restore record limit.
+    ctx=profile()
+    p=page(ctx)
+    oversized=p.evaluate("""async () => {
+      const db=await import('./store.js')
+      await db.save({original:'Keep this capture'},[])
+      const row=await db.save({title:'Long note',original:'',note:String.fromCharCode(1).repeat(180000)},
+        [new File(['data'],'notes.txt')])
+      return row.id
+    }""")
+    p.click('#more')
+    p.click('#backups')
+    p.click('#tar')
+    expect(p.locator('#parts')).to_contain_text('Long note — '+oversized)
+    expect(p.locator('#parts')).to_contain_text('recreate it manually')
+    remaining=download('#parts button')
+    ctx.close()
+    ctx=profile()
+    p=page(ctx)
+    p.click('#more')
+    p.click('#backups')
+    restore(remaining,'tar','1 restored')
+    p.click('#close')
+    expect(p.locator('.result')).to_contain_text('Keep this capture')
+    ctx.close()
+    print('Oversized capture identified and remaining capture restored OK')
     # Empty collection and search recovery use the cached app and local data.
     for mobile in [False,True]:
         ctx=profile(mobile)

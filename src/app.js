@@ -1504,7 +1504,10 @@ $('backups').onclick = async e=>{
   const persisted = await navigator.storage?.persisted?.().catch(()=>false)
   $('storage').textContent = persisted ? 'Persistent storage enabled.' : 'Storage may be cleared by your browser.'
 }
-$('backup').onclose = ()=>$('conflicts').replaceChildren()
+$('backup').onclose = ()=>{
+  $('conflicts').replaceChildren()
+  $('parts').replaceChildren()
+}
 $('close').onclick = ()=>$('backup').close()
 $('persist').onclick = async ()=>{
   const ok = await navigator.storage?.persist?.().catch(()=>false)
@@ -1525,9 +1528,37 @@ async function transfer(action) {
     busy = false
   }
 }
-for (const ext of ['tar','json']) $(ext).onclick = ()=>transfer(async()=>{
-  download(await db.backup(ext==='tar'),'knowledge-inbox.'+ext)
+$('json').onclick = ()=>transfer(async()=>{
+  download(await db.backup(false),'knowledge-inbox.json')
   return 'Download requested. Check your downloads.'
+})
+$('tar').onclick = ()=>transfer(async()=>{
+  const controls = $('parts')
+  controls.replaceChildren()
+  const {parts,excluded} = await db.planBackup()
+  if (parts.length===1 && !excluded.length) {
+    download(await db.backup(true,parts[0]),'knowledge-inbox.tar')
+    return 'Download requested. Check your downloads.'
+  }
+  const count = parts.length+(parts.length===1?' part':' parts')
+  if (excluded.length) {
+    controls.append(node('p','Incomplete backup. These captures are too large for TAR. Save their text, notes and details separately, download each file from the capture and recreate it manually.'))
+    for (const row of excluded) controls.append(node('p',label(row).slice(0,80)+' — '+row.id))
+  }
+  if (parts.length) {
+    controls.append(node('p',count+'. Download every part. Restore each with Choose backup in any order.'))
+    const set = crypto.randomUUID().slice(0,8)
+    parts.forEach((rows,i)=>{
+      const part = (i+1)+' of '+parts.length
+      const button = node('button','Download part '+part,'secondary')
+      button.onclick = ()=>transfer(async()=>{
+        download(await db.backup(true,rows),'knowledge-inbox-'+set+'-part-'+(i+1)+'-of-'+parts.length+'.tar')
+        return 'Part '+part+' requested. Check your downloads.'
+      })
+      controls.append(button,' ')
+    })
+  }
+  return count+(excluded.length?' · Incomplete backup. See excluded captures above.':' ready to download.')
 })
 $('restore').onclick = ()=>$('import').click()
 $('import').onchange = e=>{
@@ -1535,6 +1566,7 @@ $('import').onchange = e=>{
   e.target.value = ''
   if (!file || !confirm('Add missing captures and recover missing files? Existing edits and files will be kept.')) return
   transfer(async()=>{
+    $('parts').replaceChildren()
     const {added,skipped,recovered,conflicts} = await db.restore(file)
     const result = added+' restored · '+skipped+' skipped · '+
       recovered+(recovered===1?' file':' files')+' recovered · '+

@@ -44,8 +44,8 @@ Press `N` for Quick Save and `Ctrl+Enter` or `⌘+Enter` to save.
 
 Your library stays in this browser profile. It does not sync automatically. Clearing browser data, losing the device or running out of storage can put your only copy at risk.
 
-1. Open **⋯ → Backups → Download TAR** regularly and before moving devices. Keep the unencrypted file somewhere private, separate from the device.
-2. In the destination browser, open **⋯ → Backups → Choose backup** and select the TAR. Check the captures and open a few attachments before clearing the old library.
+1. Open **⋯ → Backups → Download TAR** regularly and before moving devices. If numbered parts appear, download every part. Keep the unencrypted files together somewhere private, separate from the device.
+2. In the destination browser, open **⋯ → Backups → Choose backup** and select the TAR. For a set, repeat for each part in any order. Check the captures and open a few attachments before clearing the old library.
 
 JSON includes text and metadata but omits file contents. JSON restore skips file-only captures. If you restored JSON first, choose the matching TAR to recover missing files. Restore keeps current edits and attachments. It counts new captures as restored, unchanged captures without conflicts as skipped, and files added to existing captures as recovered.
 
@@ -57,7 +57,7 @@ Anyone sharing the browser profile may see your captures. Other apps on the same
 <summary>Storage limits and compatibility</summary>
 
 - Each capture supports up to five files totaling 10 MiB, 512 KiB of text and 20 categories.
-- TAR v5 includes attachment checksums and allows 64 MiB per archive with a 4 MiB manifest. For larger libraries, download files individually and export JSON v4 separately. JSON also has a 64 MiB limit.
+- TAR v5 includes attachment checksums and allows 64 MiB per archive with a 4 MiB manifest. Larger libraries split into independent TARs. Each capture stays with all its files. If a capture exceeds the individual record limit, Backups lists it separately. Copy its text and details, download its attachments and recreate it manually. JSON v4 has a 64 MiB limit and cannot restore attachment bytes.
 - Both formats preserve categories, stars, archive status and cover choices. Older versions show the 18 additional landscapes and colored symbols as Automatic. Appearance settings stay in the current browser. Other editions may use fields this app ignores.
 
 </details>
