@@ -7,7 +7,8 @@ const gallery = landscapes.map(name=>{
   return art.replace('<svg xmlns="http://www.w3.org/2000/svg"', '<symbol id="gallery-'+name+'" preserveAspectRatio="xMidYMid slice"')
     .replace('</svg>','</symbol>').replaceAll('sky','sky-'+name)
 }).join('')
-const files = 'index.html styles.css local.css app.js store.js archive.js share.js ui.js favicon.svg icon192.png icon512.png apple-touch-icon.png manifest.webmanifest'.split(' ')
+const files = 'index.html styles.css local.css offline.js app.js store.js archive.js share.js ui.js favicon.svg icon192.png icon512.png apple-touch-icon.png manifest.webmanifest'.split(' ')
+const integrity = []
 const worker = readFileSync('src/sw.js','utf8')
 const hash = createHash('sha256').update(worker)
 mkdirSync('dist',{recursive:true})
@@ -18,7 +19,9 @@ for (const file of files) {
     const scenes = readFileSync('src/scenes.svg','utf8').replace('</svg>',()=>gallery+'</svg>')
     bytes = bytes.toString().replace('<body>',()=>'<body>'+sprite+scenes)
   }
+  integrity.push('sha256-'+createHash('sha256').update(bytes).digest('base64'))
   hash.update(file).update(bytes)
   writeFileSync('dist/'+file,bytes)
 }
-writeFileSync('dist/sw.js',worker.replace('__FILES__',JSON.stringify(files)).replace('__VERSION__',hash.digest('hex')))
+writeFileSync('dist/sw.js',worker.replace('__FILES__',JSON.stringify(files))
+  .replace('__INTEGRITY__',JSON.stringify(integrity)).replace('__VERSION__',hash.digest('hex')))

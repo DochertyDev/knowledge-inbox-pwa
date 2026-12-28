@@ -1,9 +1,10 @@
 // Run after build.mjs. Keep this independent allowlist small and review additions.
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 
 const assets = [
-  'index.html', 'styles.css', 'local.css', 'app.js', 'store.js', 'archive.js',
+  'index.html', 'styles.css', 'local.css', 'offline.js', 'app.js', 'store.js', 'archive.js',
   'share.js', 'ui.js', 'favicon.svg', 'icon192.png', 'icon512.png', 'apple-touch-icon.png', 'manifest.webmanifest'
 ]
 const files = [...assets, 'sw.js']
@@ -39,5 +40,8 @@ for (const name of ['local.css', 'styles.css']) {
 }
 const worker = read('sw.js')
 assert.match(worker, /const version = prefix \+ '[a-f0-9]{64}'/)
-assert.deepEqual(JSON.parse(worker.match(/const shell = (\[.*\])\.map/)[1]).sort(), assets.sort())
+const shell = JSON.parse(worker.match(/const shell = (\[.*\])\.map/)[1])
+assert.deepEqual([...shell].sort(), assets.sort())
+assert.deepEqual(JSON.parse(worker.match(/const integrity = (\[.*\])/)[1]),
+  shell.map(name => 'sha256-' + createHash('sha256').update(readFileSync('dist/' + name)).digest('base64')))
 console.log('Verified', files.length, 'static files at', base.pathname)

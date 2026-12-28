@@ -20,6 +20,8 @@ Save links, notes and files on your device. Search and organize them offline, wi
 
 **App cached offline** confirms that the app can launch offline. Your captures load separately. If the inbox cannot load, keep this tab open and choose **Retry** after following the instructions in the list. You can keep drafting while Save and Backups are unavailable.
 
+If the offline cache is incomplete, finish saving drafts and let transfers complete in all tabs. Reconnect and reload. Inbox checks missing files against the installed version before caching them. If **Update ready** appears, close all Inbox tabs and installed windows after saving, then reopen Inbox.
+
 ## Everyday use
 
 - **Quick Save** opens above recent captures on your phone. On desktop, select **Quick Save** beside the inbox. Paste a link, write a thought or attach a file, then choose **Save**. A file-only capture without a title displays the first filename.
