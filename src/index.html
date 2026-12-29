@@ -34,7 +34,7 @@
 <div id="repair" role="status">If offline access stays unconfirmed, finish saving and let transfers complete. Close all Inbox tabs and installed windows, then reopen Inbox online.</div>
 <div id="update" role="status"></div>
 <div id="draft-warning" role="alert"></div>
-<dialog id="shortcuts-help"><form method="dialog"><h2>Keyboard shortcuts</h2>
+<dialog id="shortcuts-help" aria-labelledby="shortcuts-help-title"><form method="dialog"><h2 id="shortcuts-help-title">Keyboard shortcuts</h2>
 <p>Press Ctrl+K or ⌘+K to focus search. Press / to search all. Use ↑ and ↓ to move between search and results. Enter opens the first or focused result. Escape returns from a result to search.</p>
 <p>Press N to start a capture. Use Ctrl or ⌘ + Enter to save. Escape goes back from the reader or cancels an edit.</p>
 <button class="secondary">Done</button></form></dialog>
@@ -225,7 +225,7 @@
     <button class="secondary" id="duplicate-save">Save another</button>
   </div>
 </dialog>
-<dialog id="backup"><div class="heading"><h2>Backups</h2><button class="icon" id="close" aria-label="Close"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
+<dialog id="backup" aria-labelledby="backup-title"><div class="heading"><h2 id="backup-title">Backups</h2><button class="icon" id="close" aria-label="Close"><svg aria-hidden="true"><use href="#X"></use></svg></button></div>
 <p>Only on this device. Clearing browser data or losing this device can erase everything. Save a private copy regularly. Backups are unencrypted.</p>
 <button class="secondary" id="persist">Request persistent storage</button>
 <p id="storage" role="status"></p>

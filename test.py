@@ -820,11 +820,17 @@ with sync_playwright() as playwright:
             expect(original).to_be_focused()
             expect(original).to_have_value('Draft')
         original.fill('')
-        if not mobile:
-            p.click('#more')
-            p.click('#shortcuts')
-            expect(p.locator('#shortcuts-help')).to_contain_text('Ctrl+K')
+        more=p.get_by_role('button',name='More options',exact=True)
+        for name in (['Backups'] if mobile else ['Backups','Keyboard shortcuts']):
+            more.click()
+            p.get_by_role('button',name=name,exact=True).click()
+            dialog=p.get_by_role('dialog',name=name,exact=True)
+            expect(dialog).to_be_visible()
+            if name=='Keyboard shortcuts':
+                expect(dialog).to_contain_text('Ctrl+K')
             p.keyboard.press('Escape')
+            expect(dialog).to_be_hidden()
+            expect(more).to_be_focused()
         for title in ['Bay west','Meadow','Bay north']:
             add(title,'Field notes')
         p.click(('.dock' if mobile else '#views')+' [data-view=inbox]')
