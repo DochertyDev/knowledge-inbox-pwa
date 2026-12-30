@@ -28,6 +28,11 @@ class Static(SimpleHTTPRequestHandler):
         if self.headers.get('Sec-Fetch-Dest')=='empty' and Path(path).name in self.worker_types:
             return self.worker_types[Path(path).name]
         return super().guess_type(path)
+    def end_headers(self):
+        # Keep worker MIME overrides separate from page imports in Chromium's HTTP cache.
+        if self.path.endswith('/store.js'):
+            self.send_header('Vary','Sec-Fetch-Dest')
+        super().end_headers()
     def do_GET(self):
         requests.append((self.command,self.path,self.headers.get('Referer')))
         if self.path in ('/knowledge-inbox-pwa/index.html','/index.html'):
@@ -123,6 +128,99 @@ def profile(mobile=False,base=url):
 with sync_playwright() as playwright:
     b=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM') or shutil.which('chromium'))
     print('Chromium',b.version)
+    # Use Chromium's native paste command with an isolated clipboard. Compare
+    # against the File at paste time because the browser can re-encode PNGs.
+    for mobile in [False,True]:
+        ctx=profile(mobile)
+        ctx.grant_permissions(['clipboard-write'],origin=url)
+        p=page(ctx)
+        offline()
+        if not mobile: p.click('#compose')
+        body=p.locator('#original')
+        pending=p.locator('#pending-files button')
+        for value in ['Notes from the shore','https://example.org/coast']:
+            body.focus()
+            body.select_text()
+            p.evaluate('value=>navigator.clipboard.writeText(value)',value)
+            body.press('Control+v')
+            expect(body).to_have_value(value)
+        expect(p.locator('#host')).to_contain_text('example.org')
+        p.fill('#title','Coastal survey')
+        screenshot=p.locator('.composer').screenshot()
+        def paste_image(mixed=False):
+            body.focus()
+            body.select_text()
+            p.evaluate("""async ([png,mixed])=>{
+              const data={'image/png':new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:'image/png'})}
+              if (mixed) data['text/plain']=new Blob(['Other text'],{type:'text/plain'})
+              await navigator.clipboard.write([new ClipboardItem(data)])
+              document.addEventListener('paste',e=>{
+                window.pasted=e.isTrusted && (!mixed || e.clipboardData.types.includes('text/plain')) &&
+                  e.clipboardData.files[0]?.arrayBuffer().then(buf=>Array.from(new Uint8Array(buf)))
+              },{capture:true,once:true})
+            }""",[base64.b64encode(screenshot).decode(),mixed])
+            body.press('Control+v')
+            expect(body).to_have_value(value)
+            expect(pending).to_have_count(1)
+            expect(p.locator('#draft-icon img')).to_be_visible()
+            return bytes(p.evaluate('window.pasted'))
+        assert paste_image(True)
+        pending.click()
+        expect(p.locator('#draft-icon img')).to_have_count(0)
+        original=paste_image()
+        shot(('mobile' if mobile else 'desktop')+'-image-paste')
+        for count,size in [(5,1),(1,10*1024**2)]:
+            assert body.evaluate("""(target,[count,size])=>{
+              const data=new DataTransfer()
+              data.setData('text/plain','Do not replace')
+              for(let i=0;i<count;i++) data.items.add(new File([new Uint8Array(size)],i+'.png',{type:'image/png'}))
+              return !target.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+            }""",[count,size])
+            expect(p.locator('#save-error')).to_contain_text('10 MiB')
+            expect(pending).to_have_count(1)
+            expect(body).to_have_value(value)
+        p.evaluate("""()=>{
+          const add=IDBObjectStore.prototype.add
+          IDBObjectStore.prototype.add=function(){
+            IDBObjectStore.prototype.add=add
+            throw new DOMException('Full','QuotaExceededError')
+          }
+        }""")
+        p.click('#save')
+        expect(p.locator('#save-error')).to_contain_text('Storage full')
+        expect(pending).to_have_count(1)
+        p.click('#save')
+        expect(p.locator('.result')).to_have_count(1)
+        offline()
+        if mobile: p.click('.dock [data-view=inbox]')
+        p.click('.result')
+        expect(p.locator('#item-cover img')).to_be_visible()
+        assert download('#files button')==original
+        if not mobile:
+            other=page(ctx)
+            other.click('.result')
+            other.click('#edit')
+            other.click('#pending-files button')
+            p.click('#edit')
+            p.fill('#title','Survey at noon')
+            p.click('#save')
+            expect(p.locator('.result')).to_contain_text('Survey at noon')
+            other.click('#save')
+            expect(other.locator('#save-error')).to_contain_text('changed elsewhere')
+            other.close()
+            p.click('.result')
+            assert download('#files button')==original
+        p.go_back()
+        p.click('.dock [data-view=quick]' if mobile else '#compose')
+        body.fill(value)
+        paste_image()
+        offline()
+        expect(p.locator('#omit-files')).to_be_visible()
+        expect(p.locator('#save')).to_be_disabled()
+        expect(body).to_have_value(value)
+        ctx.close()
+        print('Offline screenshot paste, retry, exact bytes and draft recovery OK',mobile)
+
     # Large backups use ordinary v5 archives, each restored via Choose backup.
     snapshot="""async () => {
       const db = await import('./store.js'), {digest} = await import('./archive.js')
