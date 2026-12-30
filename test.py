@@ -28,6 +28,11 @@ class Static(SimpleHTTPRequestHandler):
         if self.headers.get('Sec-Fetch-Dest')=='empty' and Path(path).name in self.worker_types:
             return self.worker_types[Path(path).name]
         return super().guess_type(path)
+    def end_headers(self):
+        # Keep worker MIME overrides separate from page imports in Chromium's HTTP cache.
+        if self.path.endswith('/store.js'):
+            self.send_header('Vary','Sec-Fetch-Dest')
+        super().end_headers()
     def do_GET(self):
         requests.append((self.command,self.path,self.headers.get('Referer')))
         if self.path in ('/knowledge-inbox-pwa/index.html','/index.html'):
