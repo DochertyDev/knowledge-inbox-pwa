@@ -1348,10 +1348,22 @@ document.addEventListener('keydown',e=>{
 $('edit').onclick = ()=>navigate('quick',current)
 $('attach').onclick = ()=>$('attachments').click()
 $('attachments').onchange = e=>{
+  addFiles([...e.target.files])
+  e.target.value = ''
+}
+$('capture').onpaste = e=>{
+  if (editing || busy || !e.clipboardData) return
+  const images = [...e.clipboardData.files].filter(file=>file.type.startsWith('image/'))
+  if (!images.length) return
+  // Ignore accompanying text, even on rejection, to preserve the current selection.
+  e.preventDefault()
+  addFiles(images)
+}
+function addFiles(incoming) {
   try {
-    const next = files.concat([...e.target.files])
+    const next = files.concat(incoming)
     const remaining = missing.slice()
-    for (const file of e.target.files) {
+    for (const file of incoming) {
       const i = remaining.findIndex(f=>f.name===file.name && f.size===file.size)
       if (i>=0) remaining.splice(i,1)
     }
@@ -1369,7 +1381,6 @@ $('attachments').onchange = e=>{
       $('save-error').scrollIntoView({block:'nearest'})
     }
   }
-  e.target.value = ''
 }
 $('toggle-note').onclick = ()=>{
   $('note-field').hidden = !$('note-field').hidden
